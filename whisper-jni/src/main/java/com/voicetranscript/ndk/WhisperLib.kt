@@ -27,12 +27,23 @@ class WhisperLib {
     external fun freeContext(contextHandle: Long)
 
     companion object {
+        /**
+         * true, wenn die native Bibliothek (inkl. NEEDED-Abhängigkeiten libggml.so /
+         * libggml-base.so) erfolgreich geladen wurde. Aufrufer sollten das prüfen, bevor
+         * sie eine der external-Funktionen nutzen – andernfalls wirft der Aufruf eine
+         * UnsatisfiedLinkError (ein Error, keine Exception).
+         */
+        var isAvailable = false
+            private set
+
         init {
-            try {
+            isAvailable = try {
                 System.loadLibrary("whisper-jni")
                 Timber.d("Whisper JNI Library erfolgreich geladen")
+                true
             } catch (e: UnsatisfiedLinkError) {
                 Timber.e(e, "Fehler beim Laden der Whisper JNI Library")
+                false
             }
         }
     }

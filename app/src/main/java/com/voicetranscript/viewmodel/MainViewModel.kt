@@ -166,6 +166,13 @@ class MainViewModel @Inject constructor(
             _isProcessing.value = true
 
             try {
+                // 0. Sicherstellen, dass die native Bibliothek geladen ist. Sonst würde
+                // whisperLib.init() eine UnsatisfiedLinkError (Error, keine Exception) werfen.
+                if (!WhisperLib.isAvailable) {
+                    _transcriptionText.value = "Fehler: Native Bibliothek nicht verfügbar."
+                    return@launch
+                }
+
                 // 1. Modell laden oder wechseln, falls nötig
                 if (currentContextHandle == 0L || lastModelPath != modelState.path) {
                     _transcriptionText.value = "Lade Modell in den RAM..."
@@ -203,7 +210,9 @@ class MainViewModel @Inject constructor(
                 } else {
                     _transcriptionText.value = "Fehler bei der Audio-Konvertierung."
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable statt Exception: native Aufrufe können auch Errors werfen
+                // (z.B. UnsatisfiedLinkError), die sonst den Coroutine-Scope crashen würden.
                 _transcriptionText.value = "Fehler: ${e.message}"
             } finally {
                 _isProcessing.value = false
