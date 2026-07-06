@@ -57,6 +57,22 @@ android {
     compileSdkMinor = 0
     buildToolsVersion = "37.0.0"
     ndkVersion = "28.2.13676358"
+
+    packaging {
+        jniLibs {
+            // Native Libs physisch nach nativeLibraryDir extrahieren, damit ggmls
+            // ggml_backend_load_all_from_path() die libggml-cpu-*.so per Verzeichnis-
+            // Scan findet (directory_iterator sieht nur echte Dateien). Ohne Extraktion
+            // (Standard extractNativeLibs=false) schlägt das Enum auf vielen Geräten fehl.
+            //
+            // Trade-off: Das Flag wirkt APP-WEIT, d.h. auch die großen ffmpeg-Libs
+            // (libavcodec/libavformat/...) werden komprimiert gepackt und bei der
+            // Installation extrahiert -> größere Installationsgröße. AGP bietet keine
+            // feinere Granularität; dieser Kompromiss wird bewusst akzeptiert, weil er
+            // korrektes Backend-Loading auf allen Geräten garantiert.
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {

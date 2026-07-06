@@ -15,9 +15,11 @@ class WhisperLib {
     /**
      * Initialisiert den Whisper-Kontext und gibt einen Handle zurück.
      * @param modelPath Pfad zur Whisper-Model-Datei (.bin)
+     * @param libDir Verzeichnis mit den nativen Libs (context.applicationInfo.nativeLibraryDir),
+     *               aus dem ggml die passende CPU-Backend-Variante lädt.
      * @return Der Pointer zum C++ Kontext (als Long)
      */
-    external fun init(modelPath: String): Long
+    external fun init(modelPath: String, libDir: String): Long
 
     /**
      * Gibt den Speicher des Kontexts wieder frei.

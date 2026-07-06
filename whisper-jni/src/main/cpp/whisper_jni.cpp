@@ -7,8 +7,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
+#include <mutex>
 #include "whisper.h"
 #include "ggml.h"
+#include "ggml-backend.h"
 
 #define TAG "WhisperJNI"
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, TAG, __VA_ARGS__)
@@ -94,8 +96,33 @@ bool read_wav(const std::string & filename, std::vector<float> & pcmf) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_voicetranscript_ndk_WhisperLib_init(JNIEnv *env, jobject thiz, jstring model_path) {
+Java_com_voicetranscript_ndk_WhisperLib_init(JNIEnv *env, jobject thiz, jstring model_path, jstring lib_dir) {
     const char *path = env->GetStringUTFChars(model_path, nullptr);
+    const char *libs = env->GetStringUTFChars(lib_dir, nullptr);
+
+    // Backend-Varianten (libggml-cpu-*.so) einmalig aus dem nativeLibraryDir laden.
+    // ggml wählt anhand der zur Laufzeit erkannten CPU-Features die beste Variante.
+    // whisper.cpp selbst ruft ggml_backend_load_all() nicht auf -> wir müssen das tun.
+    static std::once_flag g_backends_once;
+    std::call_once(g_backends_once, [&]{
+        LOGD("Lade ggml Backends aus: %s", libs);
+        ggml_backend_load_all_from_path(libs);
+
+        // Verifizieren, dass tatsächlich ein Backend registriert wurde. Mit
+        // GGML_BACKEND_DL ist der CPU-Kernel nur über den Laufzeit-Load verfügbar;
+        // findet der Scan nichts, gibt es 0 Devices und jede Transkription schlägt fehl.
+        const size_t n_dev = ggml_backend_dev_count();
+        if (n_dev == 0) {
+            LOGE("Kein ggml-Backend geladen (0 Devices)! Suchpfad: %s - "
+                 "Transkription wird fehlschlagen.", libs);
+        } else {
+            for (size_t i = 0; i < n_dev; ++i) {
+                LOGD("ggml Backend[%zu]: %s", i,
+                     ggml_backend_dev_name(ggml_backend_dev_get(i)));
+            }
+        }
+    });
+
     LOGD("Initialisiere Whisper-Kontext mit Model: %s", path);
     LOGD("System Info: %s", whisper_print_system_info());
 
@@ -103,6 +130,7 @@ Java_com_voicetranscript_ndk_WhisperLib_init(JNIEnv *env, jobject thiz, jstring 
     struct whisper_context * ctx = whisper_init_from_file_with_params(path, params);
 
     env->ReleaseStringUTFChars(model_path, path);
+    env->ReleaseStringUTFChars(lib_dir, libs);
 
     if (ctx == nullptr) {
         LOGE("Fehler beim Initialisieren des Whisper-Kontexts!");

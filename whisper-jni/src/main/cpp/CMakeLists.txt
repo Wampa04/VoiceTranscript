@@ -11,10 +11,17 @@ endif()
 set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -O3 -fomit-frame-pointer")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -fomit-frame-pointer")
 
-# Wir deaktivieren BUILD_SHARED_LIBS, damit ggml und whisper_core statisch gebaut werden.
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build static libraries" FORCE)
+# Dynamisches Backend-Loading: ggml wird als Satz von Shared-Libs gebaut
+# (libggml-base.so + libggml-cpu-<variante>.so). Zur Laufzeit lädt unser JNI-Wrapper
+# via ggml_backend_load_all_from_path() die zur CPU passende Variante mit dem besten
+# Feature-Set (dotprod / i8mm / fp16 / sve...). Erfordert BUILD_SHARED_LIBS=ON.
+set(BUILD_SHARED_LIBS ON CACHE BOOL "Build shared libraries for backend DL" FORCE)
 
-set(GGML_STATIC OFF CACHE BOOL "" FORCE)
+set(GGML_BACKEND_DL ON CACHE BOOL "Load ggml backends dynamically" FORCE)
+set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "Build all CPU feature variants" FORCE)
+# GGML_NATIVE ist mit GGML_BACKEND_DL inkompatibel (Feature-Erkennung läuft zur Laufzeit).
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+
 set(GGML_OPENMP ON CACHE BOOL "Enable OpenMP" FORCE)
 set(GGML_NO_ACCELERATE ON CACHE BOOL "" FORCE)
 
@@ -50,14 +57,8 @@ if(ANDROID)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -static-openmp")
 endif()
 
-# NEON-Optimierung für ARM64 (Standard bei modernen Android-Geräten)
-if(ANDROID_ABI STREQUAL "arm64-v8a")
-    set(GGML_NEON ON CACHE BOOL "" FORCE)
-    add_definitions(-D__ARM_NEON)
-    # Zusätzliche CPU-Features für arm64-v8a
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -march=armv8-a+simd")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=armv8-a+simd")
-endif()
+# Keine manuellen -march/NEON-Flags: GGML_CPU_ALL_VARIANTS setzt pro CPU-Variante
+# eigene -march-Flags (armv8.0 bis armv9.2). Feste Flags hier würden damit kollidieren.
 
 add_subdirectory("${WHISPER_ROOT_DIR}/ggml" ggml_build)
 

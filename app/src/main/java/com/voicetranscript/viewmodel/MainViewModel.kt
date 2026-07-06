@@ -1,5 +1,6 @@
 package com.voicetranscript.viewmodel
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.State
@@ -15,6 +16,7 @@ import com.voicetranscript.data.remote.ModelDownloader
 import com.voicetranscript.data.repository.SettingsRepository
 import com.voicetranscript.ndk.WhisperLib
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -26,7 +28,8 @@ class MainViewModel @Inject constructor(
     private val audioConverter: AudioConverter,
     private val audioFileManager: AudioFileManager,
     private val whisperLib: WhisperLib,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _selectedLanguage = mutableStateOf(AudioLanguage.AUTO)
@@ -170,7 +173,7 @@ class MainViewModel @Inject constructor(
                         whisperLib.freeContext(currentContextHandle)
                     }
                     currentContextHandle = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        whisperLib.init(modelState.path)
+                        whisperLib.init(modelState.path, context.applicationInfo.nativeLibraryDir)
                     }
                     lastModelPath = modelState.path
 

@@ -14,8 +14,9 @@ android {
         
         externalNativeBuild.cmake {
             cppFlags("-O3", "-fexceptions", "-frtti")
-            arguments("-DCMAKE_BUILD_TYPE=Release", "-DGGML_NEON=ON")
-            abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64"))
+            arguments("-DCMAKE_BUILD_TYPE=Release")
+            // GGML_CPU_ALL_VARIANTS unterstützt kein 32-Bit ARM (armeabi-v7a).
+            abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
         }
     }
 
