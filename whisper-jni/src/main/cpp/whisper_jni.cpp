@@ -5,12 +5,64 @@
 #include <android/log.h>
 #include <thread>
 #include <algorithm>
+#include <cstdio>
+#include <cstdint>
 #include "whisper.h"
 #include "ggml.h"
 
 #define TAG "WhisperJNI"
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
+
+// Liest die maximale Taktrate eines CPU-Kerns (in kHz) aus sysfs, -1 bei Fehler.
+static int read_cpu_max_freq(int cpu) {
+    char path[128];
+    snprintf(path, sizeof(path),
+             "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", cpu);
+    FILE * f = fopen(path, "r");
+    if (!f) return -1;
+    int freq = -1;
+    if (fscanf(f, "%d", &freq) != 1) freq = -1;
+    fclose(f);
+    return freq;
+}
+
+// Ermittelt die optimale Thread-Anzahl: nur das schnelle CPU-Cluster (Prime+Big),
+// damit langsame little-Cores nicht die Barrier-Synchronisation pro Layer ausbremsen.
+// Fällt bei nicht lesbarem cpufreq konservativ auf min(4, Kerne) zurück.
+static int get_optimal_threads() {
+    const int n_cpu = (int) std::thread::hardware_concurrency();
+    if (n_cpu <= 1) return std::max(1, n_cpu);
+
+    std::vector<int> freqs;
+    freqs.reserve(n_cpu);
+    int max_freq = 0;
+    int min_freq = INT32_MAX;
+    for (int i = 0; i < n_cpu; ++i) {
+        int fr = read_cpu_max_freq(i);
+        freqs.push_back(fr);
+        if (fr > 0) {
+            if (fr > max_freq) max_freq = fr;
+            if (fr < min_freq) min_freq = fr;
+        }
+    }
+
+    // cpufreq nicht lesbar (z.B. eingeschränkte Rechte) -> konservativer Fallback.
+    if (max_freq <= 0) {
+        return std::min(4, std::max(1, n_cpu));
+    }
+
+    // Schwelle in der Mitte zwischen langsamstem und schnellstem Kern trennt das
+    // little-Cluster sauber ab (bi-/trimodale Taktverteilung auf big.LITTLE-SoCs).
+    const int threshold = min_freq + (max_freq - min_freq) / 2;
+    int fast = 0;
+    for (int fr : freqs) {
+        if (fr > 0 && fr >= threshold) fast++;
+    }
+
+    // Auf mindestens 1 und ein sinnvolles Maximum begrenzen.
+    return std::min(std::max(fast, 1), 8);
+}
 
 bool read_wav(const std::string & filename, std::vector<float> & pcmf) {
     std::ifstream file(filename, std::ios::binary);
@@ -84,12 +136,12 @@ Java_com_voicetranscript_ndk_WhisperLib_transcribeFile(JNIEnv *env, jobject thiz
 
     whisper_full_params wparams = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
 
-    // Optimierte Thread-Anzahl für Mobile (4 ist meist ideal für Performance-Cores)
-    int num_threads = (int)std::thread::hardware_concurrency();
-    wparams.n_threads = std::min(4, std::max(1, num_threads));
+    // Thread-Anzahl einmalig ermitteln und cachen (thread-safe durch static init).
+    static const int optimal_threads = get_optimal_threads();
+    wparams.n_threads = optimal_threads;
 
-    LOGD("System Info: %s", whisper_print_system_info());
-    LOGD("Nutze %d Threads für Inferenz (Hardware meldet %d)", wparams.n_threads, num_threads);
+    LOGD("Nutze %d Threads für Inferenz (Hardware meldet %u)",
+         wparams.n_threads, std::thread::hardware_concurrency());
 
     wparams.translate = false;
     wparams.language = lang;
