@@ -12,7 +12,7 @@ android {
     defaultConfig {
         applicationId = "com.voicetranscript"
         minSdk = 28
-        targetSdk = 37
+        targetSdk = 36
         // Aus dem Git-Tag (per CI) ableitbar, sonst Default fuer lokale/Debug-Builds.
         versionCode = System.getenv("VERSION_CODE")?.toInt() ?: 1
         versionName = System.getenv("VERSION_NAME") ?: "1.0"
