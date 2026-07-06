@@ -15,8 +15,15 @@ set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -fomit-frame-pointer
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build static libraries" FORCE)
 
 set(GGML_STATIC OFF CACHE BOOL "" FORCE)
-set(GGML_OPENMP OFF CACHE BOOL "Disable OpenMP" FORCE)
+set(GGML_OPENMP ON CACHE BOOL "Enable OpenMP" FORCE)
 set(GGML_NO_ACCELERATE ON CACHE BOOL "" FORCE)
+
+# Auf Android libomp statisch in die .so linken, damit kein separates
+# libomp.so ins APK gepackt werden muss (verhindert dlopen-Crashes zur Laufzeit).
+if(ANDROID)
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -static-openmp")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -static-openmp")
+endif()
 
 # NEON-Optimierung für ARM64 (Standard bei modernen Android-Geräten)
 if(ANDROID_ABI STREQUAL "arm64-v8a")
