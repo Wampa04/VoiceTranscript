@@ -4,7 +4,8 @@ plugins {
 
 android {
     namespace = "com.voicetranscript.ndk"
-    compileSdk = 37
+    compileSdk = 36
+    compileSdkMinor = 1
 
     defaultConfig {
         minSdk = 28

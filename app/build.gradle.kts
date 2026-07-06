@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.voicetranscript"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.voicetranscript"
@@ -54,8 +54,8 @@ android {
         compose = true
         buildConfig = true
     }
-    compileSdkMinor = 0
-    buildToolsVersion = "37.0.0"
+    compileSdkMinor = 1
+    buildToolsVersion = "36.0.0"
     ndkVersion = "28.2.13676358"
 
     packaging {
