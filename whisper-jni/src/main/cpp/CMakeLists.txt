@@ -18,9 +18,34 @@ set(GGML_STATIC OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP ON CACHE BOOL "Enable OpenMP" FORCE)
 set(GGML_NO_ACCELERATE ON CACHE BOOL "" FORCE)
 
-# Auf Android libomp statisch in die .so linken, damit kein separates
-# libomp.so ins APK gepackt werden muss (verhindert dlopen-Crashes zur Laufzeit).
+# Auf Android libomp STATISCH in die .so linken, damit kein separates libomp.so
+# ins APK muss (sonst dlopen-Crash zur Laufzeit). CMakes FindOpenMP würde sonst
+# den absoluten Pfad zu libomp.so linken (-> NEEDED libomp.so). Wir lenken die
+# aufzulösende Bibliothek deshalb auf das statische libomp.a des NDK um.
 if(ANDROID)
+    if(ANDROID_ABI STREQUAL "arm64-v8a")
+        set(_omp_arch "aarch64")
+    elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
+        set(_omp_arch "arm")
+    elseif(ANDROID_ABI STREQUAL "x86_64")
+        set(_omp_arch "x86_64")
+    elseif(ANDROID_ABI STREQUAL "x86")
+        set(_omp_arch "i386")
+    endif()
+
+    # LLVM-Toolchain-Wurzel aus dem Compiler-Pfad ableiten (.../bin/clang -> .../prebuilt/<host>)
+    get_filename_component(_llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+    get_filename_component(_llvm_root "${_llvm_bin}" DIRECTORY)
+
+    file(GLOB _omp_static "${_llvm_root}/lib/clang/*/lib/linux/${_omp_arch}/libomp.a")
+    if(_omp_static)
+        list(GET _omp_static 0 _omp_static)
+        set(OpenMP_omp_LIBRARY "${_omp_static}" CACHE FILEPATH "Static libomp for Android" FORCE)
+        message(STATUS "Using static libomp: ${_omp_static}")
+    else()
+        message(WARNING "Static libomp.a not found for ${ANDROID_ABI} - falling back to shared libomp.so")
+    endif()
+
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -static-openmp")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -static-openmp")
 endif()
