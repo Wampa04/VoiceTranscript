@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include "whisper.h"
 #include "ggml.h"
@@ -66,6 +67,11 @@ static int get_optimal_threads() {
     return std::min(std::max(fast, 1), 8);
 }
 
+// Liest ein 16-bit-PCM-WAV in normalisierte float-Mono-Samples.
+// Statt einen festen 44-Byte-Header anzunehmen, wird die RIFF/WAVE-Struktur
+// geparst: der 'fmt '-Chunk kann länger als 16 Byte sein, vor 'data' können
+// weitere Chunks (LIST/fact/bext/...) stehen, und die 'data'-Größe bestimmt die
+// tatsächliche Sample-Anzahl (nicht "Dateiende - 44").
 bool read_wav(const std::string & filename, std::vector<float> & pcmf) {
     std::ifstream file(filename, std::ios::binary);
     if (!file.is_open()) {
@@ -73,21 +79,146 @@ bool read_wav(const std::string & filename, std::vector<float> & pcmf) {
         return false;
     }
 
-    char header[44];
-    file.read(header, 44);
-    if (file.gcount() < 44) return false;
+    auto read_u16 = [&](uint16_t & out) -> bool {
+        unsigned char b[2];
+        file.read(reinterpret_cast<char *>(b), 2);
+        if (file.gcount() != 2) return false;
+        out = (uint16_t) (b[0] | (b[1] << 8));
+        return true;
+    };
+    auto read_u32 = [&](uint32_t & out) -> bool {
+        unsigned char b[4];
+        file.read(reinterpret_cast<char *>(b), 4);
+        if (file.gcount() != 4) return false;
+        out = (uint32_t) b[0] | ((uint32_t) b[1] << 8) |
+              ((uint32_t) b[2] << 16) | ((uint32_t) b[3] << 24);
+        return true;
+    };
+    auto read_tag = [&](char tag[4]) -> bool {
+        file.read(tag, 4);
+        return file.gcount() == 4;
+    };
 
+    // RIFF-Container-Header: "RIFF" <size> "WAVE"
+    char tag[4];
+    uint32_t riff_size;
+    if (!read_tag(tag) || std::memcmp(tag, "RIFF", 4) != 0) {
+        LOGE("Keine RIFF-Datei: %s", filename.c_str());
+        return false;
+    }
+    if (!read_u32(riff_size) || !read_tag(tag) || std::memcmp(tag, "WAVE", 4) != 0) {
+        LOGE("Kein WAVE-Format: %s", filename.c_str());
+        return false;
+    }
+    (void) riff_size;  // Chunk-Walk nutzt die einzelnen Chunk-Größen, nicht die RIFF-Größe.
+
+    uint16_t num_channels    = 1;
+    uint16_t bits_per_sample = 16;
+    uint32_t sample_rate     = 0;
+    bool     fmt_seen        = false;
+    uint32_t data_size       = 0;
+    bool     data_found      = false;
+
+    // Chunks durchlaufen, bis der 'data'-Chunk erreicht ist.
+    while (read_tag(tag)) {
+        uint32_t chunk_size;
+        if (!read_u32(chunk_size)) break;
+
+        if (std::memcmp(tag, "fmt ", 4) == 0) {
+            if (chunk_size < 16) {
+                LOGE("fmt-Chunk zu klein (%u Byte): %s", chunk_size, filename.c_str());
+                return false;
+            }
+            uint16_t audio_format, block_align;
+            uint32_t byte_rate;
+            if (!read_u16(audio_format) || !read_u16(num_channels) ||
+                !read_u32(sample_rate)  || !read_u32(byte_rate) ||
+                !read_u16(block_align)  || !read_u16(bits_per_sample)) {
+                LOGE("Unvollständiger fmt-Chunk: %s", filename.c_str());
+                return false;
+            }
+            (void) byte_rate;
+            (void) block_align;
+            fmt_seen = true;
+            // Nur PCM (1) bzw. EXTENSIBLE (0xFFFE, hier als PCM-Subformat angenommen)
+            // akzeptieren. A-law/µ-law/IEEE-float würden sonst als roher s16 fehlgedeutet.
+            if (audio_format != 1 && audio_format != 0xFFFE) {
+                LOGE("Nicht unterstütztes WAV-Format (audio_format=%u): %s",
+                     audio_format, filename.c_str());
+                return false;
+            }
+            // fmt-Chunk kann länger sein (18/40 Byte); Rest + Word-Padding überspringen.
+            std::streamoff skip = (std::streamoff) chunk_size - 16 + (chunk_size & 1);
+            if (skip > 0) file.seekg(skip, std::ios::cur);
+        } else if (std::memcmp(tag, "data", 4) == 0) {
+            data_size   = chunk_size;
+            data_found  = true;
+            break;  // Position steht jetzt am ersten Sample-Byte.
+        } else {
+            // Unbekannter Chunk (LIST/fact/bext/...) inkl. Word-Padding überspringen.
+            file.seekg((std::streamoff) chunk_size + (chunk_size & 1), std::ios::cur);
+        }
+    }
+
+    if (!data_found) {
+        LOGE("Kein 'data'-Chunk gefunden: %s", filename.c_str());
+        return false;
+    }
+    if (fmt_seen && bits_per_sample != 16) {
+        LOGE("Nur 16-bit PCM unterstützt (bits_per_sample=%u): %s",
+             bits_per_sample, filename.c_str());
+        return false;
+    }
+    if (fmt_seen && sample_rate != WHISPER_SAMPLE_RATE) {
+        LOGE("Warnung: Sample-Rate %u != %d Hz - Transkription evtl. ungenau.",
+             sample_rate, WHISPER_SAMPLE_RATE);
+    }
+
+    // data_size gegen die tatsächlich vorhandene Restlänge kappen (fehlerhafte oder
+    // streaming-Header mit 0xFFFFFFFF).
+    const std::streampos data_start = file.tellg();
     file.seekg(0, std::ios::end);
-    size_t file_size = file.tellg();
-    file.seekg(44, std::ios::beg);
+    const std::streamoff remaining = file.tellg() - data_start;
+    file.seekg(data_start, std::ios::beg);
 
-    size_t n_samples = (file_size - 44) / 2;
-    std::vector<int16_t> pcm16(n_samples);
-    file.read((char*)pcm16.data(), n_samples * 2);
+    uint64_t bytes = data_size;
+    if (remaining >= 0 && (uint64_t) remaining < bytes) bytes = (uint64_t) remaining;
 
-    pcmf.resize(n_samples);
-    for (size_t i = 0; i < n_samples; ++i) {
-        pcmf[i] = (float)pcm16[i] / 32768.0f;
+    size_t n_int16 = (size_t) (bytes / sizeof(int16_t));
+    if (n_int16 == 0) {
+        LOGE("WAV enthält keine Samples: %s", filename.c_str());
+        return false;
+    }
+
+    std::vector<int16_t> pcm16(n_int16);
+    file.read(reinterpret_cast<char *>(pcm16.data()),
+              (std::streamsize) (n_int16 * sizeof(int16_t)));
+    n_int16 = (size_t) (file.gcount() / (std::streamsize) sizeof(int16_t));
+
+    if (num_channels > 1) {
+        // Mehrkanalig -> zu Mono downmixen (Kanal-Mittelwert pro Frame).
+        const size_t frames = n_int16 / num_channels;
+        pcmf.resize(frames);
+        for (size_t i = 0; i < frames; ++i) {
+            int32_t acc = 0;
+            for (uint16_t c = 0; c < num_channels; ++c) {
+                acc += pcm16[i * num_channels + c];
+            }
+            pcmf[i] = (float) acc / num_channels / 32768.0f;
+        }
+    } else {
+        pcmf.resize(n_int16);
+        for (size_t i = 0; i < n_int16; ++i) {
+            pcmf[i] = (float) pcm16[i] / 32768.0f;
+        }
+    }
+
+    // Kurzer/leerer data-Chunk oder frames==0 beim Downmix -> nicht als Erfolg
+    // durchwinken, sonst liefert whisper_full(..., 0) eine leere „erfolgreiche"
+    // Transkription statt eines Fehlers.
+    if (pcmf.empty()) {
+        LOGE("WAV lieferte keine Samples (leerer/zu kurzer data-Chunk): %s", filename.c_str());
+        return false;
     }
 
     return true;
