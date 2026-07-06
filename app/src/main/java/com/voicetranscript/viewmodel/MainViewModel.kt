@@ -38,7 +38,7 @@ class MainViewModel @Inject constructor(
     private val _selectedFileUri = mutableStateOf<Uri?>(null)
     val selectedFileUri: State<Uri?> = _selectedFileUri
 
-    private val _selectedModel = mutableStateOf(WhisperModel.TINY)
+    private val _selectedModel = mutableStateOf(WhisperModel.BASE)
     val selectedModel: State<WhisperModel> = _selectedModel
 
     private val _isSettingsOpen = mutableStateOf(false)

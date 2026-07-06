@@ -3,9 +3,9 @@ package com.voicetranscript
 import java.io.File
 
 enum class WhisperModel(val modelName: String, val displayName: String, val size: String) {
-    TINY("tiny-q8_0", "Tiny", "42 MiB"),
     BASE("base-q8_0", "Base", "78 MiB"),
-    SMALL("small-q8_0", "Small", "252 MiB");
+    SMALL_5BIT("small-q5_1", "Small (5-bit)", "181 MiB"),
+    SMALL_8BIT("small-q8_0", "Small (8-bit)", "252 MiB");
 
     fun getFile(baseDir: File): File {
         return File(baseDir, "ggml-$modelName.bin")

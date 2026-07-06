@@ -26,11 +26,11 @@ class SettingsRepository @Inject constructor(
     }
 
     val selectedModel: Flow<WhisperModel> = context.dataStore.data.map { preferences ->
-        val modelName = preferences[PreferencesKeys.SELECTED_MODEL] ?: WhisperModel.TINY.name
+        val modelName = preferences[PreferencesKeys.SELECTED_MODEL] ?: WhisperModel.BASE.name
         try {
             WhisperModel.valueOf(modelName)
         } catch (e: Exception) {
-            WhisperModel.TINY
+            WhisperModel.BASE
         }
     }
 
