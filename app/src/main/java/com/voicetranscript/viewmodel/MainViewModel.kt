@@ -2,6 +2,7 @@ package com.voicetranscript.viewmodel
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+private const val PARAKEET_MAX_DURATION_MS = 10 * 60 * 1000L
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
@@ -59,6 +62,13 @@ class MainViewModel @Inject constructor(
     val downloadedModels: State<Set<String>> = _downloadedModels
 
     private val _transcriptionText = mutableStateOf("")
+
+    private val _audioDurationMs = mutableStateOf<Long?>(null)
+
+    /** Parakeet verarbeitet das Audio am Stück; lange Aufnahmen können den RAM sprengen. */
+    val isLongAudioForParakeet: Boolean
+        get() = _selectedModel.value == WhisperModel.PARAKEET_V3 &&
+            (_audioDurationMs.value ?: 0L) > PARAKEET_MAX_DURATION_MS
     val transcriptionText: State<String> = _transcriptionText
 
     private var currentContextHandle: Long = 0L
@@ -105,6 +115,7 @@ class MainViewModel @Inject constructor(
 
     fun selectFile(uri: Uri?) {
         _selectedFileUri.value = uri
+        updateAudioDuration(uri)
         // Optional: Cache leeren, wenn eine neue Datei gewählt wird
         audioFileManager.clearCache()
         _transcriptionText.value = ""
@@ -268,6 +279,24 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    private fun updateAudioDuration(uri: Uri?) {
+        _audioDurationMs.value = null
+        if (uri == null) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // Unbekannte Dauer (Fehler/fehlende Metadaten) -> null, also keine Warnung.
+            val retriever = MediaMetadataRetriever()
+            val ms = try {
+                retriever.setDataSource(context, uri)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            } catch (e: Exception) {
+                null
+            } finally {
+                retriever.release() // use{} erst ab API 29, minSdk ist 28
+            }
+            if (_selectedFileUri.value == uri) _audioDurationMs.value = ms
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         releaseModel()
@@ -281,7 +310,10 @@ class MainViewModel @Inject constructor(
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_STREAM)
             }
-            uri?.let { _selectedFileUri.value = it }
+            uri?.let {
+                _selectedFileUri.value = it
+                updateAudioDuration(it)
+            }
         }
     }
 }
