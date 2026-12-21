@@ -29,3 +29,5 @@ Thumbs.db
 # Python (falls für Scripts)
 __pycache__/
 *.pyc
+# sherpa-onnx AAR, wird beim Build geladen
+app/libs/
