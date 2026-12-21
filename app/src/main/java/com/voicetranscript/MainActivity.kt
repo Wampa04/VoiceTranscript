@@ -144,6 +144,25 @@ fun App(intent: Intent? = null, viewModel: MainViewModel = hiltViewModel()) {
                     onLanguageSelected = { viewModel.selectLanguage(it) }
                 )
 
+                if (selectedModel == WhisperModel.PARAKEET_V3 && selectedLanguage != AudioLanguage.AUTO) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.outline
+                        )
+                        Text(
+                            text = " Parakeet erkennt die Sprache selbst, die Auswahl wird ignoriert.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
