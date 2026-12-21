@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.flowOn
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,52 +35,69 @@ class ModelDownloader @Inject constructor(
         }
 
         // Erst unter .part laden und am Ende umbenennen: ein abgebrochener Download gilt nie als fertig.
+        // Bei Fehlern bleibt .part liegen, damit "Erneut versuchen" dort weitermacht.
         val partFile = File(modelFile.path + ".part")
         try {
             emit(DownloadState.Downloading(0f))
-            partFile.deleteRecursively()
             if (whisperModelManager.isParakeet(modelName)) {
                 partFile.mkdirs()
-                parakeetFiles.forEach { download("$parakeetUrl/$it", File(partFile, it)) }
+                parakeetFiles.forEach { downloadResumable(okHttpClient, "$parakeetUrl/$it", File(partFile, it)) }
             } else {
-                download("$baseUrl/ggml-$modelName.bin", partFile)
+                downloadResumable(okHttpClient, "$baseUrl/ggml-$modelName.bin", partFile)
             }
             if (!partFile.renameTo(modelFile)) throw IOException("Rename failed")
             emit(DownloadState.Success(modelFile.absolutePath))
         } catch (e: Exception) {
-            partFile.deleteRecursively()
             emit(DownloadState.Error(e.message ?: "Unknown error"))
         }
     }.flowOn(Dispatchers.IO)
-
-    private suspend fun FlowCollector<DownloadState>.download(url: String, target: File) {
-        val request = Request.Builder().url(url).build()
-        okHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Unexpected code $response")
-
-            val body = response.body ?: throw IOException("Empty response body")
-            val totalBytes = body.contentLength()
-            var downloadedBytes = 0L
-
-            target.outputStream().use { output ->
-                body.byteStream().use { input ->
-                    val buffer = ByteArray(8192)
-                    var bytesRead: Int
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        output.write(buffer, 0, bytesRead)
-                        downloadedBytes += bytesRead
-                        if (totalBytes > 0) {
-                            emit(DownloadState.Downloading(downloadedBytes.toFloat() / totalBytes))
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     sealed class DownloadState {
         data class Downloading(val progress: Float) : DownloadState()
         data class Success(val path: String) : DownloadState()
         data class Error(val message: String) : DownloadState()
+    }
+}
+
+/**
+ * Lädt [url] nach [target] und setzt einen vorhandenen Teil-Download per HTTP-Range fort
+ * (Android kappt die Verbindung z.B. bei ausgeschaltetem Bildschirm).
+ */
+internal suspend fun FlowCollector<ModelDownloader.DownloadState>.downloadResumable(
+    client: OkHttpClient,
+    url: String,
+    target: File
+) {
+    val existing = if (target.exists()) target.length() else 0L
+    val request = Request.Builder().url(url)
+        .apply { if (existing > 0) header("Range", "bytes=$existing-") }
+        .build()
+    client.newCall(request).execute().use { response ->
+        if (response.code == 416) {
+            // Datei ist schon vollständig; passt die Größe nicht, beim nächsten Versuch neu laden.
+            if (response.header("Content-Range") == "bytes */$existing") return
+            target.delete()
+        }
+        if (!response.isSuccessful) throw IOException("Unexpected code $response")
+
+        val body = response.body ?: throw IOException("Empty response body")
+        // 200 statt 206: Server ignoriert Range, also von vorn überschreiben.
+        val resumed = response.code == 206
+        var downloadedBytes = if (resumed) existing else 0L
+        val totalBytes = body.contentLength().let { if (it > 0) it + downloadedBytes else it }
+
+        FileOutputStream(target, resumed).use { output ->
+            body.byteStream().use { input ->
+                val buffer = ByteArray(8192)
+                var bytesRead: Int
+                while (input.read(buffer).also { bytesRead = it } != -1) {
+                    output.write(buffer, 0, bytesRead)
+                    downloadedBytes += bytesRead
+                    if (totalBytes > 0) {
+                        emit(ModelDownloader.DownloadState.Downloading(downloadedBytes.toFloat() / totalBytes))
+                    }
+                }
+            }
+        }
     }
 }
