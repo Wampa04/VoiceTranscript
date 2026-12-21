@@ -15,6 +15,11 @@ import com.voicetranscript.data.filesystem.WhisperModelManager
 import com.voicetranscript.data.remote.ModelDownloader
 import com.voicetranscript.data.repository.SettingsRepository
 import com.voicetranscript.ndk.WhisperLib
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
+import com.k2fsa.sherpa.onnx.WaveReader
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
@@ -57,6 +62,7 @@ class MainViewModel @Inject constructor(
     val transcriptionText: State<String> = _transcriptionText
 
     private var currentContextHandle: Long = 0L
+    private var parakeet: OfflineRecognizer? = null
     private var lastModelPath: String? = null
 
     init {
@@ -136,13 +142,7 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             // Falls das Modell gerade geladen ist, Context freigeben
             val modelFile = whisperModelManager.getModelFile(model.modelName)
-            if (lastModelPath == modelFile.absolutePath) {
-                if (currentContextHandle != 0L) {
-                    whisperLib.freeContext(currentContextHandle)
-                    currentContextHandle = 0L
-                    lastModelPath = null
-                }
-            }
+            if (lastModelPath == modelFile.absolutePath) releaseModel()
 
             val deleted = whisperModelManager.deleteModel(model.modelName)
             if (deleted) {
@@ -166,29 +166,33 @@ class MainViewModel @Inject constructor(
             _isProcessing.value = true
 
             try {
+                val isParakeet = whisperModelManager.isParakeet(_selectedModel.value.modelName)
+
                 // 0. Sicherstellen, dass die native Bibliothek geladen ist. Sonst würde
                 // whisperLib.init() eine UnsatisfiedLinkError (Error, keine Exception) werfen.
-                if (!WhisperLib.isAvailable) {
+                if (!isParakeet && !WhisperLib.isAvailable) {
                     _transcriptionText.value = "Fehler: Native Bibliothek nicht verfügbar."
                     return@launch
                 }
 
-                // 1. Modell laden oder wechseln, falls nötig
-                if (currentContextHandle == 0L || lastModelPath != modelState.path) {
+                // 1. Modell laden oder wechseln, falls nötig (immer nur eines im RAM)
+                if (lastModelPath != modelState.path) {
                     _transcriptionText.value = "Lade Modell in den RAM..."
-                    if (currentContextHandle != 0L) {
-                        whisperLib.freeContext(currentContextHandle)
+                    releaseModel()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        if (isParakeet) {
+                            parakeet = createParakeet(modelState.path)
+                        } else {
+                            currentContextHandle =
+                                whisperLib.init(modelState.path, context.applicationInfo.nativeLibraryDir)
+                        }
                     }
-                    currentContextHandle = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        whisperLib.init(modelState.path, context.applicationInfo.nativeLibraryDir)
-                    }
-                    lastModelPath = modelState.path
 
-                    if (currentContextHandle == 0L) {
+                    if (!isParakeet && currentContextHandle == 0L) {
                         _transcriptionText.value = "Fehler: Modell konnte nicht initialisiert werden."
-                        _isProcessing.value = false
                         return@launch
                     }
+                    lastModelPath = modelState.path
                 }
 
                 // 2. Audio konvertieren
@@ -200,11 +204,16 @@ class MainViewModel @Inject constructor(
                     val langCode = _selectedLanguage.value.code
                     // 3. JNI-Inferenz mit dem Handle und Sprache ausführen
                     val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        whisperLib.transcribeFile(
-                            contextHandle = currentContextHandle,
-                            audioPath = wavFile.absolutePath,
-                            language = langCode
-                        )
+                        val recognizer = parakeet
+                        if (recognizer != null) {
+                            transcribeParakeet(recognizer, wavFile.absolutePath)
+                        } else {
+                            whisperLib.transcribeFile(
+                                contextHandle = currentContextHandle,
+                                audioPath = wavFile.absolutePath,
+                                language = langCode
+                            )
+                        }
                     }
                     _transcriptionText.value = result
                 } else {
@@ -220,12 +229,48 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    override fun onCleared() {
-        super.onCleared()
+    private fun releaseModel() {
         if (currentContextHandle != 0L) {
             whisperLib.freeContext(currentContextHandle)
             currentContextHandle = 0L
         }
+        parakeet?.release()
+        parakeet = null
+        lastModelPath = null
+    }
+
+    private fun createParakeet(modelDir: String) = OfflineRecognizer(
+        config = OfflineRecognizerConfig(
+            modelConfig = OfflineModelConfig(
+                transducer = OfflineTransducerModelConfig(
+                    encoder = "$modelDir/encoder.int8.onnx",
+                    decoder = "$modelDir/decoder.int8.onnx",
+                    joiner = "$modelDir/joiner.int8.onnx",
+                ),
+                tokens = "$modelDir/tokens.txt",
+                modelType = "nemo_transducer",
+                numThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
+            )
+        )
+    )
+
+    // shortcut: das ganze Audio läuft in einem Stück durch den Encoder; bei sehr langen
+    // Aufnahmen (>~10 min) droht OOM, dann per sherpa-onnx-VAD in Abschnitte teilen.
+    private fun transcribeParakeet(recognizer: OfflineRecognizer, wavPath: String): String {
+        val wave = WaveReader.readWave(wavPath)
+        val stream = recognizer.createStream()
+        try {
+            stream.acceptWaveform(wave.samples, wave.sampleRate)
+            recognizer.decode(stream)
+            return recognizer.getResult(stream).text.trim()
+        } finally {
+            stream.release()
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        releaseModel()
     }
 
     fun handleIntent(intent: Intent?) {
