@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -112,7 +114,7 @@ dependencies {
         val tmp = File(sherpaAar.path + ".part")
         uri("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar")
             .toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
-        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(tmp.readBytes())
+        val sha = MessageDigest.getInstance("SHA-256").digest(tmp.readBytes())
             .joinToString("") { "%02x".format(it) }
         check(sha == "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc") {
             tmp.delete(); "sherpa-onnx AAR: falsche Prüfsumme $sha"
