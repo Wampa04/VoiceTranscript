@@ -74,11 +74,15 @@ internal suspend fun FlowCollector<ModelDownloader.DownloadState>.downloadResuma
         .build()
     client.newCall(request).execute().use { response ->
         if (response.code == 416) {
-            // Datei ist schon vollständig; passt die Größe nicht, beim nächsten Versuch neu laden.
-            if (response.header("Content-Range") == "bytes */$existing") return
+            // 416 auf "bytes=$existing-" heißt: Datei ist nicht größer als existing, also fertig.
+            // Das HF-CDN schickt dabei keinen Content-Range; nennt ein Server eine andere Größe,
+            // passt die Teildatei nicht und wird beim nächsten Versuch neu geladen.
+            val size = response.header("Content-Range")?.substringAfter("*/", "")?.toLongOrNull()
+            if (size == null || size == existing) return
             target.delete()
         }
-        if (!response.isSuccessful) throw IOException("Unexpected code $response")
+        // Ohne URL: die signierte CDN-Adresse ist für die UI-Fehlermeldung zu lang.
+        if (!response.isSuccessful) throw IOException("HTTP ${response.code} beim Laden von ${target.name}")
 
         val body = response.body ?: throw IOException("Empty response body")
         // 200 statt 206: Server ignoriert Range, also von vorn überschreiben.

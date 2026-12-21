@@ -15,6 +15,7 @@ import java.net.InetSocketAddress
 class DownloadResumableTest {
     private val content = ByteArray(100_000) { (it % 251).toByte() }
     private var honorRange = true
+    private var sendContentRangeOn416 = true
     private val ranges = mutableListOf<String?>()
 
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -28,7 +29,7 @@ class DownloadResumableTest {
                     ex.responseBody.use { it.write(content) }
                 }
                 start >= content.size -> {
-                    ex.responseHeaders.add("Content-Range", "bytes */${content.size}")
+                    if (sendContentRangeOn416) ex.responseHeaders.add("Content-Range", "bytes */${content.size}")
                     ex.sendResponseHeaders(416, -1)
                     ex.close()
                 }
@@ -74,6 +75,23 @@ class DownloadResumableTest {
         target.writeBytes(content)
         download()
         assertArrayEquals(content, target.readBytes())
+    }
+
+    @Test
+    fun keepsCompleteFileOn416WithoutContentRange() {
+        // Das HF-CDN (xet) schickt bei 416 keinen Content-Range-Header.
+        sendContentRangeOn416 = false
+        target.writeBytes(content)
+        download()
+        assertArrayEquals(content, target.readBytes())
+    }
+
+    @Test
+    fun deletesPartialFileWhenServerReportsOtherSize() {
+        target.writeBytes(content + ByteArray(10))
+        val error = runCatching { download() }.exceptionOrNull()
+        assertEquals("HTTP 416 beim Laden von ${target.name}", error?.message)
+        assertEquals(false, target.exists())
     }
 
     @Test
