@@ -6,6 +6,7 @@ VoiceTranscript ist eine Android-Anwendung, die mithilfe von `whisper.cpp` (Open
 
 - **Lokale Transkription:** Nutzt die Whisper-Modelle direkt auf dem Smartphone via JNI/NDK.
 - **Modell-Management:** Verschiedene Whisper-Modelle (Base, Tiny, etc.) können innerhalb der App heruntergeladen und ausgewählt werden.
+- **NVIDIA Parakeet:** Alternativ zu Whisper steht `parakeet-tdt-0.6b-v3` (int8, ~640 MiB) über [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) zur Verfügung. Es erkennt die Sprache selbst (25 europäische Sprachen, darunter Deutsch und Englisch); die Sprachauswahl wird dabei ignoriert. Modell: © NVIDIA, Lizenz [CC-BY-4.0](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3).
 - **Sprachauswahl:** Unterstützung für verschiedene Audiosprachen.
 - **Share Intent:** Audio-Dateien können direkt aus anderen Apps an VoiceTranscript geteilt werden.
 - **Material 3 Design:** Moderne Benutzeroberfläche mit Jetpack Compose.
@@ -16,6 +17,7 @@ VoiceTranscript ist eine Android-Anwendung, die mithilfe von `whisper.cpp` (Open
 - **UI:** Jetpack Compose
 - **Architektur:** MVVM mit Dagger Hilt (Dependency Injection)
 - **Audio-Engine:** `whisper.cpp` via C++ JNI
+- **Zweite Engine:** sherpa-onnx (ONNX Runtime) für Parakeet; das AAR lädt Gradle beim ersten Build vom GitHub-Release (SHA-256-geprüft) nach `app/libs/`
 - **Netzwerk:** OkHttp für den Modell-Download
 - **Hintergrund:** FFmpeg-Kit für die Audio-Konvertierung (WAV 16kHz)
 

@@ -16,20 +16,19 @@ class WhisperModelManager @Inject constructor(
         }
     }
 
+    /** Whisper: eine ggml-Datei. Parakeet: ein Verzeichnis mit encoder/decoder/joiner/tokens. */
     fun getModelFile(modelName: String): File {
-        return File(getModelsDirectory(), "ggml-$modelName.bin")
+        return if (isParakeet(modelName)) File(getModelsDirectory(), modelName)
+        else File(getModelsDirectory(), "ggml-$modelName.bin")
     }
+
+    fun isParakeet(modelName: String) = modelName.startsWith("parakeet")
 
     fun isModelDownloaded(modelName: String): Boolean {
         return getModelFile(modelName).exists()
     }
 
     fun deleteModel(modelName: String): Boolean {
-        val file = getModelFile(modelName)
-        return if (file.exists()) {
-            file.delete()
-        } else {
-            true
-        }
+        return getModelFile(modelName).deleteRecursively()
     }
 }

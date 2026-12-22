@@ -860,5 +860,97 @@ class TranscribeViewModelTest {
 
 ---
 
+## 18. Offene Themen nach der Parakeet-Integration (Folgebranches)
+
+Stand: PR #1. Die Reihenfolge entspricht der empfohlenen Priorität, jede Überschrift ist ein eigener Branch mit eigenem Issue.
+
+### `fix/file-change-during-transcription` – [#2](https://github.com/Wampa04/VoiceTranscript/issues/2)
+- **Problem:** Während einer Transkription lässt sich eine andere Datei wählen oder teilen. Das Ergebnis der alten Datei erscheint dann unter der neuen. `selectFile()` löscht zudem den Audio-Cache, den die laufende Transkription noch braucht. Betrifft auch Whisper.
+- **Lösung:** Dateiauswahl sperren, solange `isProcessing` gilt; geteilte Dateien (`handleIntent`) erst danach übernehmen.
+- **Fertig, wenn:** Ein Ergebnis nie unter einer anderen Datei steht.
+
+### `fix/multiple-app-instances` – [#3](https://github.com/Wampa04/VoiceTranscript/issues/3)
+- **Problem:** Beim Teilen aus WhatsApp öffnet sich jedes Mal eine weitere Instanz der App. Jede hat ihr eigenes ViewModel und kann ein eigenes Modell in den RAM laden (Parakeet rund 640 MiB).
+- **Ursache:** Für `MainActivity` ist kein `launchMode` gesetzt, die sendende App startet sie daher in ihrem eigenen Task neu.
+- **Lösung:** `android:launchMode="singleTask"` setzen und weitere geteilte Dateien über `onNewIntent()` an `handleIntent()` geben. Zusammen mit `fix/file-change-during-transcription` umsetzen: Danach trifft eine geteilte Datei immer auf die laufende Instanz.
+- **Fertig, wenn:** Nach mehrmaligem Teilen nur eine Instanz offen ist und die zuletzt geteilte Datei ausgewählt ist, auch wenn die App vorher schon lief.
+
+### `feature/background-transcription` – [#4](https://github.com/Wampa04/VoiceTranscript/issues/4)
+- **Problem:** Die Transkription soll weiterlaufen, während die App im Hintergrund ist. Sie läuft heute im `viewModelScope` ohne Foreground-Service; Android kann den Prozess im Hintergrund anhalten oder beenden, und beim Schließen der App geht das Ergebnis verloren.
+- **Lösung:** Transkription samt Engine aus dem ViewModel in einen Foreground-Service mit Benachrichtigung verschieben. Vorab klären: passender Service-Typ (z. B. `mediaProcessing` ab Android 15, Alternative für ältere Versionen) und Benachrichtigungs-Berechtigung ab Android 13. Mit `feature/background-download` abstimmen, damit nicht zwei Lösungen entstehen.
+- **Fertig, wenn:** Eine Transkription bei gewechselter App und ausgeschaltetem Bildschirm zu Ende läuft und das Ergebnis danach in der App steht.
+
+### `fix/empty-transcript-message` – [#5](https://github.com/Wampa04/VoiceTranscript/issues/5)
+- **Problem:** Erkennt Parakeet keine Sprache, ist das Ergebnis leer. Die UI zeigt dann wieder „Wähle eine Datei und klicke auf Transkribieren …“, als wäre nichts passiert.
+- **Lösung:** Leeres Ergebnis im ViewModel durch „Keine Sprache erkannt.“ ersetzen.
+
+### `ci/run-unit-tests` – [#6](https://github.com/Wampa04/VoiceTranscript/issues/6)
+- **Problem:** `android-build.yml` führt nur `assembleDebug` aus, `DownloadResumableTest` läuft in der CI nicht.
+- **Lösung:** `./gradlew assembleDebug testDebugUnitTest`.
+
+### `fix/model-download-integrity` – [#7](https://github.com/Wampa04/VoiceTranscript/issues/7)
+- **Problem 1:** Die URLs zeigen auf `main`. Ändert sich eine Datei auf Hugging Face zwischen Abbruch und Fortsetzen, werden alte und neue Bytes gemischt.
+- **Lösung 1:** In den URLs `main` durch einen festen Commit ersetzen (Stand 2026-12-22: Parakeet `47ae16ffe8296c615b38407145d645adf5f9e8c0`, whisper.cpp `5359861c739e955e79d9a303bcbc70fb988958b1`).
+- **Problem 2:** Nie beendete Downloads (`*.part`, bis zu 650 MB) lassen sich in der App nicht löschen.
+- **Lösung 2:** Löschen-Knopf auch bei Teil-Downloads anzeigen und `.part` mitlöschen.
+
+### `feature/background-download` – [#8](https://github.com/Wampa04/VoiceTranscript/issues/8)
+- **Problem:** Bei ausgeschaltetem Bildschirm bricht der Download ab und muss von Hand fortgesetzt werden.
+- **Lösung:** Kleinster Schritt: Bildschirm während des Downloads anlassen (`keepScreenOn`). Vollständig: Download im Hintergrund über WorkManager als Foreground-Service.
+
+### `feature/parakeet-long-audio` – [#9](https://github.com/Wampa04/VoiceTranscript/issues/9)
+- **Problem:** Parakeet verarbeitet die Aufnahme am Stück; bei langen Aufnahmen droht ein Absturz durch Speichermangel. Bisher gibt es nur eine Warnung, die 10-Minuten-Grenze ist geschätzt.
+- **Lösung:** Erst auf dem Gerät messen (5/10/15/30 min, RAM). Dann per VAD aus sherpa-onnx (Silero) an Sprechpausen teilen, die Abschnitte nacheinander transkribieren und die Warnung entfernen.
+
+### `feature/transcription-timer` – [#10](https://github.com/Wampa04/VoiceTranscript/issues/10)
+- **Wunsch:** Anzeigen, wie lange die Transkription schon läuft und wie lange sie am Ende gedauert hat.
+- **Lösung:** Startzeit im ViewModel mit `SystemClock.elapsedRealtime()` merken, während `isProcessing` sekündlich anzeigen und die Gesamtdauer am Ergebnis stehen lassen. Das Laden des Modells getrennt ausweisen, sonst wirkt die erste Transkription langsamer als die folgenden.
+- **Fertig, wenn:** Laufzeit und Enddauer sichtbar sind und bei einer neuen Datei zurückgesetzt werden.
+
+### `chore/apk-size` – [#11](https://github.com/Wampa04/VoiceTranscript/issues/11)
+- **Problem:** Die nativen Bibliotheken belegen im Debug-APK komprimiert rund 99 MB, davon nur 30 MB für `arm64-v8a`.
+- **Lösung ohne Nachteil:** `libsherpa-onnx-c-api.so` und `libsherpa-onnx-cxx-api.so` per `packaging.jniLibs.excludes` weglassen (−14 MB); `libsherpa-onnx-jni.so` benötigt sie nicht.
+- **Entscheidung nötig:** `abiFilters` nur für `arm64-v8a` (optional `x86_64` für Emulatoren). 32-Bit-Geräte könnten die App dann nicht mehr installieren; Whisper läuft dort schon heute nicht.
+
+### `fix/backup-rules` – [#12](https://github.com/Wampa04/VoiceTranscript/issues/12)
+- **Problem:** `allowBackup` ist aktiv und die Modelle sind nicht ausgenommen. Androids Cloud-Backup erlaubt 25 MB pro App; mit einem Modell wird deshalb gar nichts gesichert, auch die Einstellungen nicht.
+- **Lösung:** `whisper_models/` in `backup_rules.xml` und `data_extraction_rules.xml` ausschließen.
+
+### `feature/open-source-licenses` – [#13](https://github.com/Wampa04/VoiceTranscript/issues/13)
+- **Problem:** Die App nennt nur die Parakeet-Lizenz. Hinweise zu whisper.cpp, sherpa-onnx, ONNX Runtime, FFmpeg und den übrigen Bibliotheken fehlen.
+- **Lösung:** Lizenzübersicht in den Einstellungen.
+
+### `refactor/info-row` – [#14](https://github.com/Wampa04/VoiceTranscript/issues/14)
+- **Problem:** Die Zeile aus Icon und Hinweistext steht dreimal fast gleich in `MainActivity.kt`. Außerdem trennt in `MainViewModel.kt` ein eingeschobener Block `_transcriptionText` von `transcriptionText`.
+- **Lösung:** Eine gemeinsame `InfoRow(icon, text, color)`; die beiden Felder wieder zusammenrücken.
+
+### `feature/localized-ui` – [#17](https://github.com/Wampa04/VoiceTranscript/issues/17)
+- **Problem:** Fast alle Anzeigetexte stehen auf Deutsch fest im Kotlin-Code (Oberfläche, Status- und Fehlermeldungen im ViewModel, Namen in `AudioLanguage`). `strings.xml` enthält nur den App-Namen, auf englischen Geräten bleibt die App deutsch.
+- **Lösung:** Texte nach `strings.xml` verschieben und mit `stringResource()` laden: `values/` auf Englisch als Standard, `values-de/` auf Deutsch. Das ViewModel sollte dafür String-Ressourcen statt fertiger Texte liefern. Auch `contentDescription` für Screenreader übersetzen.
+- **Fertig, wenn:** Die App der Gerätesprache folgt und keine Anzeigetexte mehr im Kotlin-Code stehen.
+
+### `docs/translate-repo-to-english` – [#18](https://github.com/Wampa04/VoiceTranscript/issues/18)
+- **Umfang:** README, Fahrplan, Code-Kommentare, KDoc sowie Log-Meldungen in Kotlin, C++, CMake und Gradle. Künftige Commits, Issues und PRs ebenfalls auf Englisch.
+- **Nicht enthalten:** Anzeigetexte der App (siehe `feature/localized-ui`) und die bestehende Git-Historie.
+- **Hinweis:** Der Branch berührt fast alle Dateien. Am besten umsetzen, wenn keine anderen Branches offen sind, sonst drohen viele Merge-Konflikte.
+- **Bereits erledigt:** Die bestehenden Issues sind übersetzt.
+- **Zu entscheiden:** Teile des Fahrplans beschreiben noch die ursprüngliche MVP-Planung und könnten vorher gekürzt werden.
+
+### `feature/model-config-file` – [#19](https://github.com/Wampa04/VoiceTranscript/issues/19)
+- **Problem:** Modelle sind über mehrere Klassen verteilt: Name und Größe im Enum `WhisperModel`, Adressen und Dateilisten im `ModelDownloader`, die Wahl der Engine über den Namensanfang `parakeet` im `WhisperModelManager`. Ein neues Modell braucht Änderungen an mehreren Stellen.
+- **Lösung:** Eine JSON-Datei in `assets/` mit einem Eintrag je Modell: ID, Anzeigename, Engine, Größe, Dateien mit URL und SHA-256. Enum und Sonderfälle durch die geladene Liste ersetzen.
+- **Beachten:** Die gespeicherte Auswahl enthält heute den Enum-Namen (z. B. `PARAKEET_V3`) und bereits geladene Modelle liegen unter festen Dateinamen. Beides muss nach dem Update weiter gefunden werden, sonst laden Nutzer bis zu 640 MiB erneut.
+- **Zusammenhang:** Feste Versionen und Prüfsummen aus `fix/model-download-integrity` gehören in dieselbe Datei.
+- **Entschieden:** Die Datei wird mit der App ausgeliefert. Änderungen ohne App-Update sind nicht nötig.
+- **Fertig, wenn:** Ein weiteres Modell einer vorhandenen Engine nur einen Eintrag in der Datei braucht.
+
+### `feature/preload-model` (optional) – [#15](https://github.com/Wampa04/VoiceTranscript/issues/15)
+- **Idee:** Modell beim Auswählen oder Teilen einer Datei schon in den RAM laden. Verkürzt die gefühlte Wartezeit, belegt den Speicher aber auch ohne Transkription.
+
+### `chore/benchmark-parakeet-whisper` (optional) – [#16](https://github.com/Wampa04/VoiceTranscript/issues/16)
+- **Aufgabe:** Parakeet gegen Whisper small auf demselben Gerät messen (Ladezeit, Tempo, RAM, Textqualität).
+
+---
+
 **Status:** Bereit für MVP-Entwicklung ✅  
 **Geschätzter Aufwand:** 6–10 Wochen für Anfänger (mit Pair-Programming/Support)

@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,6 +88,7 @@ fun App(intent: Intent? = null, viewModel: MainViewModel = hiltViewModel()) {
         SettingsScreen(
             selectedModel = selectedModel,
             downloadedModels = downloadedModels,
+            canDelete = !isProcessing,
             onModelSelected = { viewModel.selectModel(it) },
             onDeleteModel = { viewModel.deleteModel(it) },
             onBackClick = { viewModel.setSettingsOpen(false) }
@@ -143,6 +145,25 @@ fun App(intent: Intent? = null, viewModel: MainViewModel = hiltViewModel()) {
                     onLanguageSelected = { viewModel.selectLanguage(it) }
                 )
 
+                if (selectedModel == WhisperModel.PARAKEET_V3 && selectedLanguage != AudioLanguage.AUTO) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.outline
+                        )
+                        Text(
+                            text = " Parakeet erkennt die Sprache selbst, die Auswahl wird ignoriert.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -158,6 +179,26 @@ fun App(intent: Intent? = null, viewModel: MainViewModel = hiltViewModel()) {
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.outline
                     )
+                }
+
+                if (viewModel.isLongAudioForParakeet) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            text = " Aufnahme länger als 10 Minuten: Parakeet kann dabei abstürzen " +
+                                "(zu wenig Speicher). Für lange Aufnahmen besser ein Whisper-Modell wählen.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
