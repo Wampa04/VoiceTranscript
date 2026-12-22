@@ -90,10 +90,11 @@ fun App(viewModel: MainViewModel) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     if (isSettingsOpen) {
-        val downloadedModels by viewModel.downloadedModels
+        val storedModels by viewModel.storedModels
         SettingsScreen(
+            models = viewModel.models,
             selectedModel = selectedModel,
-            downloadedModels = downloadedModels,
+            storedModels = storedModels,
             canDelete = !isProcessing,
             onModelSelected = { viewModel.selectModel(it) },
             onDeleteModel = { viewModel.deleteModel(it) },
@@ -153,7 +154,7 @@ fun App(viewModel: MainViewModel) {
                     onLanguageSelected = { viewModel.selectLanguage(it) }
                 )
 
-                if (selectedModel == WhisperModel.PARAKEET_V3 && selectedLanguage != AudioLanguage.AUTO) {
+                if (selectedModel.engine == Engine.PARAKEET && selectedLanguage != AudioLanguage.AUTO) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically

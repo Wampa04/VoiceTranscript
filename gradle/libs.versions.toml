@@ -21,6 +21,7 @@ androidx-compose-material-icons-extended = { module = "androidx.compose.material
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 ffmpeg-kit-https = { module = "io.github.maitrungduc1410:ffmpeg-kit-https", version.ref = "ffmpegKitHttps" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+org-json = { module = "org.json:json", version = "20251224" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
