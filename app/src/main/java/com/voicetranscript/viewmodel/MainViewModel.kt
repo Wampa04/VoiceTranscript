@@ -72,6 +72,7 @@ class MainViewModel @Inject constructor(
     val storedModels: State<Set<String>> = _storedModels
 
     private val _transcriptionText = mutableStateOf("")
+    val transcriptionText: State<String> = _transcriptionText
 
     private val _audioDurationMs = mutableStateOf<Long?>(null)
 
@@ -79,7 +80,6 @@ class MainViewModel @Inject constructor(
     val isLongAudioForParakeet: Boolean
         get() = _selectedModel.value.engine == Engine.PARAKEET &&
             (_audioDurationMs.value ?: 0L) > PARAKEET_MAX_DURATION_MS
-    val transcriptionText: State<String> = _transcriptionText
 
     private var currentContextHandle: Long = 0L
     private var parakeet: OfflineRecognizer? = null
