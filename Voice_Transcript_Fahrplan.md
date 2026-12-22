@@ -933,14 +933,15 @@ Stand: PR #1. Die Reihenfolge entspricht der empfohlenen Priorität, jede Übers
 - **Umfang:** README, Fahrplan, Code-Kommentare, KDoc sowie Log-Meldungen in Kotlin, C++, CMake und Gradle. Künftige Commits, Issues und PRs ebenfalls auf Englisch.
 - **Nicht enthalten:** Anzeigetexte der App (siehe `feature/localized-ui`) und die bestehende Git-Historie.
 - **Hinweis:** Der Branch berührt fast alle Dateien. Am besten umsetzen, wenn keine anderen Branches offen sind, sonst drohen viele Merge-Konflikte.
-- **Zu entscheiden:** Sollen die bestehenden Issues mit übersetzt werden? Teile des Fahrplans beschreiben noch die ursprüngliche MVP-Planung und könnten vorher gekürzt werden.
+- **Bereits erledigt:** Die bestehenden Issues sind übersetzt.
+- **Zu entscheiden:** Teile des Fahrplans beschreiben noch die ursprüngliche MVP-Planung und könnten vorher gekürzt werden.
 
 ### `feature/model-config-file` – [#19](https://github.com/Wampa04/VoiceTranscript/issues/19)
 - **Problem:** Modelle sind über mehrere Klassen verteilt: Name und Größe im Enum `WhisperModel`, Adressen und Dateilisten im `ModelDownloader`, die Wahl der Engine über den Namensanfang `parakeet` im `WhisperModelManager`. Ein neues Modell braucht Änderungen an mehreren Stellen.
 - **Lösung:** Eine JSON-Datei in `assets/` mit einem Eintrag je Modell: ID, Anzeigename, Engine, Größe, Dateien mit URL und SHA-256. Enum und Sonderfälle durch die geladene Liste ersetzen.
 - **Beachten:** Die gespeicherte Auswahl enthält heute den Enum-Namen (z. B. `PARAKEET_V3`) und bereits geladene Modelle liegen unter festen Dateinamen. Beides muss nach dem Update weiter gefunden werden, sonst laden Nutzer bis zu 640 MiB erneut.
 - **Zusammenhang:** Feste Versionen und Prüfsummen aus `fix/model-download-integrity` gehören in dieselbe Datei.
-- **Zu entscheiden:** Reicht eine mit der App ausgelieferte Datei (Vorschlag), oder soll sie ohne App-Update änderbar sein?
+- **Entschieden:** Die Datei wird mit der App ausgeliefert. Änderungen ohne App-Update sind nicht nötig.
 - **Fertig, wenn:** Ein weiteres Modell einer vorhandenen Engine nur einen Eintrag in der Datei braucht.
 
 ### `feature/preload-model` (optional) – [#15](https://github.com/Wampa04/VoiceTranscript/issues/15)
