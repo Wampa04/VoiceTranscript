@@ -860,5 +860,59 @@ class TranscribeViewModelTest {
 
 ---
 
+## 18. Offene Themen nach der Parakeet-Integration (Folgebranches)
+
+Stand: PR #1. Die Reihenfolge entspricht der empfohlenen Priorität, jede Überschrift ist ein eigener Branch.
+
+### `fix/file-change-during-transcription`
+- **Problem:** Während einer Transkription lässt sich eine andere Datei wählen oder teilen. Das Ergebnis der alten Datei erscheint dann unter der neuen. `selectFile()` löscht zudem den Audio-Cache, den die laufende Transkription noch braucht. Betrifft auch Whisper.
+- **Lösung:** Dateiauswahl sperren, solange `isProcessing` gilt; geteilte Dateien (`handleIntent`) erst danach übernehmen.
+- **Fertig, wenn:** Ein Ergebnis nie unter einer anderen Datei steht.
+
+### `fix/empty-transcript-message`
+- **Problem:** Erkennt Parakeet keine Sprache, ist das Ergebnis leer. Die UI zeigt dann wieder „Wähle eine Datei und klicke auf Transkribieren …“, als wäre nichts passiert.
+- **Lösung:** Leeres Ergebnis im ViewModel durch „Keine Sprache erkannt.“ ersetzen.
+
+### `ci/run-unit-tests`
+- **Problem:** `android-build.yml` führt nur `assembleDebug` aus, `DownloadResumableTest` läuft in der CI nicht.
+- **Lösung:** `./gradlew assembleDebug testDebugUnitTest`.
+
+### `fix/model-download-integrity`
+- **Problem 1:** Die URLs zeigen auf `main`. Ändert sich eine Datei auf Hugging Face zwischen Abbruch und Fortsetzen, werden alte und neue Bytes gemischt.
+- **Lösung 1:** In den URLs `main` durch einen festen Commit ersetzen (Stand 2026-12-22: Parakeet `47ae16ffe8296c615b38407145d645adf5f9e8c0`, whisper.cpp `5359861c739e955e79d9a303bcbc70fb988958b1`).
+- **Problem 2:** Nie beendete Downloads (`*.part`, bis zu 650 MB) lassen sich in der App nicht löschen.
+- **Lösung 2:** Löschen-Knopf auch bei Teil-Downloads anzeigen und `.part` mitlöschen.
+
+### `feature/background-download`
+- **Problem:** Bei ausgeschaltetem Bildschirm bricht der Download ab und muss von Hand fortgesetzt werden.
+- **Lösung:** Kleinster Schritt: Bildschirm während des Downloads anlassen (`keepScreenOn`). Vollständig: Download im Hintergrund über WorkManager als Foreground-Service.
+
+### `feature/parakeet-long-audio`
+- **Problem:** Parakeet verarbeitet die Aufnahme am Stück; bei langen Aufnahmen droht ein Absturz durch Speichermangel. Bisher gibt es nur eine Warnung, die 10-Minuten-Grenze ist geschätzt.
+- **Lösung:** Erst auf dem Gerät messen (5/10/15/30 min, RAM). Dann per VAD aus sherpa-onnx (Silero) an Sprechpausen teilen, die Abschnitte nacheinander transkribieren und die Warnung entfernen.
+
+### `chore/apk-size`
+- **Problem:** Die nativen Bibliotheken belegen im Debug-APK komprimiert rund 99 MB, davon nur 30 MB für `arm64-v8a`.
+- **Lösung ohne Nachteil:** `libsherpa-onnx-c-api.so` und `libsherpa-onnx-cxx-api.so` per `packaging.jniLibs.excludes` weglassen (−14 MB); `libsherpa-onnx-jni.so` benötigt sie nicht.
+- **Entscheidung nötig:** `abiFilters` nur für `arm64-v8a` (optional `x86_64` für Emulatoren). 32-Bit-Geräte könnten die App dann nicht mehr installieren; Whisper läuft dort schon heute nicht.
+
+### `fix/backup-rules`
+- **Problem:** `allowBackup` ist aktiv und die Modelle sind nicht ausgenommen. Androids Cloud-Backup erlaubt 25 MB pro App; mit einem Modell wird deshalb gar nichts gesichert, auch die Einstellungen nicht.
+- **Lösung:** `whisper_models/` in `backup_rules.xml` und `data_extraction_rules.xml` ausschließen.
+
+### `feature/open-source-licenses`
+- **Problem:** Die App nennt nur die Parakeet-Lizenz. Hinweise zu whisper.cpp, sherpa-onnx, ONNX Runtime, FFmpeg und den übrigen Bibliotheken fehlen.
+- **Lösung:** Lizenzübersicht in den Einstellungen.
+
+### `refactor/info-row`
+- **Problem:** Die Zeile aus Icon und Hinweistext steht dreimal fast gleich in `MainActivity.kt`. Außerdem trennt in `MainViewModel.kt` ein eingeschobener Block `_transcriptionText` von `transcriptionText`.
+- **Lösung:** Eine gemeinsame `InfoRow(icon, text, color)`; die beiden Felder wieder zusammenrücken.
+
+### Optional
+- **Modell vorladen:** Beim Auswählen oder Teilen einer Datei schon in den RAM laden. Verkürzt die gefühlte Wartezeit, belegt den Speicher aber auch ohne Transkription.
+- **Benchmark:** Parakeet gegen Whisper small auf demselben Gerät messen (Ladezeit, Tempo, RAM, Textqualität).
+
+---
+
 **Status:** Bereit für MVP-Entwicklung ✅  
 **Geschätzter Aufwand:** 6–10 Wochen für Anfänger (mit Pair-Programming/Support)

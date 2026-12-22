@@ -23,7 +23,10 @@ import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.WaveReader
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -73,6 +76,7 @@ class MainViewModel @Inject constructor(
 
     private var currentContextHandle: Long = 0L
     private var parakeet: OfflineRecognizer? = null
+    private var downloadJob: Job? = null
     private var lastModelPath: String? = null
 
     init {
@@ -122,6 +126,9 @@ class MainViewModel @Inject constructor(
     }
 
     fun selectModel(model: WhisperModel) {
+        if (model == _selectedModel.value) return
+        // downloadState gehört zum gewählten Modell; der Teil-Download bleibt zum Fortsetzen liegen.
+        downloadJob?.cancel()
         _selectedModel.value = model
         _downloadState.value = if (whisperModelManager.isModelDownloaded(model.modelName)) {
             ModelDownloader.DownloadState.Success(whisperModelManager.getModelFile(model.modelName).absolutePath)
@@ -139,17 +146,21 @@ class MainViewModel @Inject constructor(
 
     fun downloadSelectedModel() {
         val modelName = _selectedModel.value.modelName
-        viewModelScope.launch {
-            modelDownloader.downloadModel(modelName).collect { state ->
-                _downloadState.value = state
-                if (state is ModelDownloader.DownloadState.Success) {
-                    refreshDownloadedModels()
-                }
+        val previousJob = downloadJob
+        downloadJob = viewModelScope.launch {
+            // Auf das Ende des alten Downloads warten: zwei Schreiber würden die .part-Datei zerstören.
+            previousJob?.cancelAndJoin()
+            try {
+                modelDownloader.downloadModel(modelName).collect { _downloadState.value = it }
+            } finally {
+                refreshDownloadedModels()
             }
         }
     }
 
     fun deleteModel(model: WhisperModel) {
+        // Die native Engine benutzt das Modell evtl. gerade; Freigeben würde abstürzen.
+        if (_isProcessing.value) return
         viewModelScope.launch {
             // Falls das Modell gerade geladen ist, Context freigeben
             val modelFile = whisperModelManager.getModelFile(model.modelName)
@@ -166,6 +177,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun transcribe() {
+        if (_isProcessing.value) return
         val uri = _selectedFileUri.value ?: return
         val modelState = _downloadState.value
         if (modelState !is ModelDownloader.DownloadState.Success) {
@@ -236,6 +248,8 @@ class MainViewModel @Inject constructor(
                 _transcriptionText.value = "Fehler: ${e.message}"
             } finally {
                 _isProcessing.value = false
+                // ViewModel wurde währenddessen beendet: onCleared() hat das Freigeben hierher verschoben.
+                if (!isActive) releaseModel()
             }
         }
     }
@@ -299,7 +313,7 @@ class MainViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        releaseModel()
+        if (!_isProcessing.value) releaseModel()
     }
 
     fun handleIntent(intent: Intent?) {

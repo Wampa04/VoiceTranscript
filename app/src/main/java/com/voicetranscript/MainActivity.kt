@@ -88,6 +88,7 @@ fun App(intent: Intent? = null, viewModel: MainViewModel = hiltViewModel()) {
         SettingsScreen(
             selectedModel = selectedModel,
             downloadedModels = downloadedModels,
+            canDelete = !isProcessing,
             onModelSelected = { viewModel.selectModel(it) },
             onDeleteModel = { viewModel.deleteModel(it) },
             onBackClick = { viewModel.setSettingsOpen(false) }

@@ -2,18 +2,25 @@ package com.voicetranscript
 
 import com.sun.net.httpserver.HttpServer
 import com.voicetranscript.data.remote.downloadResumable
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.net.InetSocketAddress
 
 class DownloadResumableTest {
-    private val content = ByteArray(100_000) { (it % 251).toByte() }
+    // Größer als der Flow-Puffer (64 x 8 KiB), damit der Abbruch-Test sicher mittendrin abbricht.
+    private val content = ByteArray(2_000_000) { (it % 251).toByte() }
     private var honorRange = true
     private var sendContentRangeOn416 = true
     private val ranges = mutableListOf<String?>()
@@ -92,6 +99,27 @@ class DownloadResumableTest {
         val error = runCatching { download() }.exceptionOrNull()
         assertEquals("HTTP 416 beim Laden von ${target.name}", error?.message)
         assertEquals(false, target.exists())
+    }
+
+    @Test
+    fun cancelledDownloadStopsWritingAndCanBeResumed() {
+        target.delete()
+        runBlocking {
+            val started = CompletableDeferred<Unit>()
+            val job = launch {
+                flow { downloadResumable(OkHttpClient(), url, target) }.flowOn(Dispatchers.IO).collect {
+                    started.complete(Unit)
+                    kotlinx.coroutines.awaitCancellation()
+                }
+            }
+            started.await()
+            job.cancelAndJoin()
+        }
+        val partial = target.length()
+        assertTrue("$partial", partial in 1 until content.size)
+        download()
+        assertEquals(listOf(null, "bytes=$partial-"), ranges)
+        assertArrayEquals(content, target.readBytes())
     }
 
     @Test
