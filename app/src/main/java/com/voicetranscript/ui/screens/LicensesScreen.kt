@@ -63,22 +63,27 @@ private val licenseEntries = listOf(
     LicenseEntry(
         "FFmpeg", "LGPL 3.0 oder neuer",
         "Diese App verwendet FFmpeg n6.0 als dynamisch geladene Bibliotheken, gebaut vom Projekt ffmpeg-kit " +
-            "ohne GPL-Bestandteile. Quellcode von FFmpeg: ${link("https://github.com/FFmpeg/FFmpeg/tree/n6.0")}",
+            "ohne GPL-Bestandteile. Quellcode von FFmpeg: ${link("https://github.com/FFmpeg/FFmpeg/tree/n6.0")}<br>" +
+            "Die Build-Skripte von ffmpeg-kit ändern diesen Quellcode vor dem Bauen. Skripte und Änderungen: " +
+            "siehe Eintrag ffmpeg-kit.",
         FfmpegR.raw.license, R.raw.license_gpl_3_0
     ),
+    // 6.0.1 has no tag in the fork; this commit set the Maven coordinates to ffmpeg-kit-https:6.0.1.
     LicenseEntry(
         "ffmpeg-kit", "LGPL 3.0",
-        link("https://github.com/maitrungduc1410/ffmpeg-kit"),
+        "Version 6.0.1 (Variante https). Das Projekt hat dafür keinen Tag veröffentlicht; der verlinkte Stand " +
+            "ist über die Versionsangabe im Build-Skript zugeordnet. Quellcode und Build-Skripte: " +
+            link("https://github.com/maitrungduc1410/ffmpeg-kit/tree/362e71f5123c1296691f41ab740e648343591386"),
         FfmpegR.raw.license, R.raw.license_gpl_3_0
     ),
     LicenseEntry(
         "OpenSSL", "Apache 2.0",
-        "In den FFmpeg-Bibliotheken enthalten. ${link("https://github.com/openssl/openssl")}",
+        "In den FFmpeg-Bibliotheken enthalten. ${link("https://github.com/openssl/openssl/tree/openssl-3.1.1")}",
         FfmpegR.raw.license_openssl
     ),
     LicenseEntry(
         "cpu_features", "Apache 2.0, ndk_compat: BSD",
-        "In ffmpeg-kit enthalten. ${link("https://github.com/google/cpu_features")}",
+        "In ffmpeg-kit enthalten. ${link("https://github.com/google/cpu_features/tree/v0.8.0")}",
         FfmpegR.raw.license_cpu_features
     ),
     LicenseEntry(
