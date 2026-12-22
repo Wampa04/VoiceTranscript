@@ -2,6 +2,7 @@ package com.voicetranscript
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -34,12 +35,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -85,6 +89,8 @@ fun App(viewModel: MainViewModel) {
     val isSettingsOpen by viewModel.isSettingsOpen
     val isProcessing by viewModel.isProcessing
     val transcriptionText by viewModel.transcriptionText
+    val modelLoadMs by viewModel.modelLoadMs
+    val transcriptionMs by viewModel.transcriptionMs
     val downloadState by viewModel.downloadState
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -155,59 +161,28 @@ fun App(viewModel: MainViewModel) {
                 )
 
                 if (selectedModel.engine == Engine.PARAKEET && selectedLanguage != AudioLanguage.AUTO) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.outline
-                        )
-                        Text(
-                            text = " Parakeet erkennt die Sprache selbst, die Auswahl wird ignoriert.",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
+                    InfoRow(
+                        icon = Icons.Default.Info,
+                        text = "Parakeet erkennt die Sprache selbst, die Auswahl wird ignoriert.",
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.outline
-                    )
-                    Text(
-                        text = " Aktives Modell: ${selectedModel.displayName} (${selectedModel.size})",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                }
+                InfoRow(
+                    icon = Icons.Default.Info,
+                    text = "Aktives Modell: ${selectedModel.displayName} (${selectedModel.size})",
+                    color = MaterialTheme.colorScheme.outline
+                )
 
                 if (viewModel.isLongAudioForParakeet) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = " Aufnahme länger als 10 Minuten: Parakeet kann dabei abstürzen " +
-                                "(zu wenig Speicher). Für lange Aufnahmen besser ein Whisper-Modell wählen.",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
+                    InfoRow(
+                        icon = Icons.Default.Warning,
+                        text = "Aufnahme länger als 10 Minuten: Parakeet kann dabei abstürzen " +
+                            "(zu wenig Speicher). Für lange Aufnahmen besser ein Whisper-Modell wählen.",
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
@@ -226,6 +201,9 @@ fun App(viewModel: MainViewModel) {
                                 text = "Lade Modell herunter... ${(state.progress * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall
                             )
+                            TextButton(onClick = { viewModel.cancelDownload() }) {
+                                Text("Abbrechen")
+                            }
                         }
                     }
                     is ModelDownloader.DownloadState.Error -> {
@@ -279,6 +257,19 @@ fun App(viewModel: MainViewModel) {
                     fontWeight = FontWeight.SemiBold
                 )
 
+                val durations = listOfNotNull(
+                    modelLoadMs?.let { "Modell laden: ${formatDuration(it)}" },
+                    transcriptionMs?.let { "Transkription: ${formatDuration(it)}" }
+                )
+                if (durations.isNotEmpty()) {
+                    Text(
+                        text = durations.joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedCard(
@@ -309,5 +300,17 @@ fun App(viewModel: MainViewModel) {
                 }
             }
         }
+    }
+}
+
+/** Tenths below a minute, because Parakeet often needs less than a second; then mm:ss. */
+private fun formatDuration(ms: Long): String =
+    if (ms < 60_000) "%.1f s".format(ms / 1000.0) else DateUtils.formatElapsedTime(ms / 1000)
+
+@Composable
+private fun InfoRow(icon: ImageVector, text: String, color: Color, modifier: Modifier = Modifier) {
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = color)
+        Text(text = " $text", style = MaterialTheme.typography.labelMedium, color = color)
     }
 }

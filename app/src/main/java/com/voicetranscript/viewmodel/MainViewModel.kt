@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.SystemClock
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
@@ -25,6 +27,8 @@ import com.k2fsa.sherpa.onnx.WaveReader
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -72,6 +76,15 @@ class MainViewModel @Inject constructor(
     val storedModels: State<Set<String>> = _storedModels
 
     private val _transcriptionText = mutableStateOf("")
+    val transcriptionText: State<String> = _transcriptionText
+
+    /** Updated while running; null if the model was already loaded or nothing has run for this file. */
+    private val _modelLoadMs = mutableStateOf<Long?>(null)
+    val modelLoadMs: State<Long?> = _modelLoadMs
+
+    /** Audio conversion and recognition, without loading the model. */
+    private val _transcriptionMs = mutableStateOf<Long?>(null)
+    val transcriptionMs: State<Long?> = _transcriptionMs
 
     private val _audioDurationMs = mutableStateOf<Long?>(null)
 
@@ -79,7 +92,6 @@ class MainViewModel @Inject constructor(
     val isLongAudioForParakeet: Boolean
         get() = _selectedModel.value.engine == Engine.PARAKEET &&
             (_audioDurationMs.value ?: 0L) > PARAKEET_MAX_DURATION_MS
-    val transcriptionText: State<String> = _transcriptionText
 
     private var currentContextHandle: Long = 0L
     private var parakeet: OfflineRecognizer? = null
@@ -136,6 +148,8 @@ class MainViewModel @Inject constructor(
         // Optional: Cache leeren, wenn eine neue Datei gewählt wird
         audioFileManager.clearCache()
         _transcriptionText.value = ""
+        _modelLoadMs.value = null
+        _transcriptionMs.value = null
     }
 
     fun selectModel(model: WhisperModel) {
@@ -161,6 +175,8 @@ class MainViewModel @Inject constructor(
     fun downloadSelectedModel() {
         val model = _selectedModel.value
         downloadJob?.cancel()
+        // Shown right away: a cancelled download may still hold the write lock for a moment.
+        _downloadState.value = ModelDownloader.DownloadState.Downloading(0f)
         downloadJob = viewModelScope.launch {
             try {
                 modelDownloader.downloadModel(model).collect { _downloadState.value = it }
@@ -168,6 +184,12 @@ class MainViewModel @Inject constructor(
                 refreshStoredModels()
             }
         }
+    }
+
+    /** The partial file stays, so the next download resumes it. */
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        _downloadState.value = null
     }
 
     fun deleteModel(model: WhisperModel) {
@@ -199,6 +221,8 @@ class MainViewModel @Inject constructor(
 
         viewModelScope.launch {
             _isProcessing.value = true
+            _modelLoadMs.value = null
+            _transcriptionMs.value = null
 
             try {
                 val isParakeet = _selectedModel.value.engine == Engine.PARAKEET
@@ -214,12 +238,14 @@ class MainViewModel @Inject constructor(
                 if (lastModelPath != modelState.path) {
                     _transcriptionText.value = "Lade Modell in den RAM..."
                     releaseModel()
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        if (isParakeet) {
-                            parakeet = createParakeet(modelState.path)
-                        } else {
-                            currentContextHandle =
-                                whisperLib.init(modelState.path, context.applicationInfo.nativeLibraryDir)
+                    timed(_modelLoadMs) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            if (isParakeet) {
+                                parakeet = createParakeet(modelState.path)
+                            } else {
+                                currentContextHandle =
+                                    whisperLib.init(modelState.path, context.applicationInfo.nativeLibraryDir)
+                            }
                         }
                     }
 
@@ -230,29 +256,31 @@ class MainViewModel @Inject constructor(
                     lastModelPath = modelState.path
                 }
 
-                // 2. Audio konvertieren
-                _transcriptionText.value = "Konvertiere Audio..."
-                val wavFile = audioConverter.convertToWhisperFormat(uri)
+                timed(_transcriptionMs) {
+                    // 2. Audio konvertieren
+                    _transcriptionText.value = "Konvertiere Audio..."
+                    val wavFile = audioConverter.convertToWhisperFormat(uri)
 
-                if (wavFile != null) {
-                    _transcriptionText.value = "Transkribiere..."
-                    val langCode = _selectedLanguage.value.code
-                    // 3. JNI-Inferenz mit dem Handle und Sprache ausführen
-                    val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        val recognizer = parakeet
-                        if (recognizer != null) {
-                            transcribeParakeet(recognizer, wavFile.absolutePath)
-                        } else {
-                            whisperLib.transcribeFile(
-                                contextHandle = currentContextHandle,
-                                audioPath = wavFile.absolutePath,
-                                language = langCode
-                            )
+                    if (wavFile != null) {
+                        _transcriptionText.value = "Transkribiere..."
+                        val langCode = _selectedLanguage.value.code
+                        // 3. JNI-Inferenz mit dem Handle und Sprache ausführen
+                        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            val recognizer = parakeet
+                            if (recognizer != null) {
+                                transcribeParakeet(recognizer, wavFile.absolutePath)
+                            } else {
+                                whisperLib.transcribeFile(
+                                    contextHandle = currentContextHandle,
+                                    audioPath = wavFile.absolutePath,
+                                    language = langCode
+                                )
+                            }
                         }
+                        _transcriptionText.value = result.ifBlank { "Keine Sprache erkannt." }
+                    } else {
+                        _transcriptionText.value = "Fehler bei der Audio-Konvertierung."
                     }
-                    _transcriptionText.value = result.ifBlank { "Keine Sprache erkannt." }
-                } else {
-                    _transcriptionText.value = "Fehler bei der Audio-Konvertierung."
                 }
             } catch (e: Throwable) {
                 // Throwable statt Exception: native Aufrufe können auch Errors werfen
@@ -263,6 +291,23 @@ class MainViewModel @Inject constructor(
                 // ViewModel wurde währenddessen beendet: onCleared() hat das Freigeben hierher verschoben.
                 if (!isActive) releaseModel()
             }
+        }
+    }
+
+    /** Runs [block] and writes the elapsed time to [target] every second and once at the end. */
+    private suspend fun timed(target: MutableState<Long?>, block: suspend () -> Unit) = coroutineScope {
+        val start = SystemClock.elapsedRealtime()
+        val ticker = launch {
+            while (true) {
+                target.value = SystemClock.elapsedRealtime() - start
+                delay(1000)
+            }
+        }
+        try {
+            block()
+        } finally {
+            ticker.cancel()
+            target.value = SystemClock.elapsedRealtime() - start
         }
     }
 
