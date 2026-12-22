@@ -2,6 +2,7 @@ package com.voicetranscript
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -88,6 +89,8 @@ fun App(viewModel: MainViewModel) {
     val isSettingsOpen by viewModel.isSettingsOpen
     val isProcessing by viewModel.isProcessing
     val transcriptionText by viewModel.transcriptionText
+    val modelLoadMs by viewModel.modelLoadMs
+    val transcriptionMs by viewModel.transcriptionMs
     val downloadState by viewModel.downloadState
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -254,6 +257,19 @@ fun App(viewModel: MainViewModel) {
                     fontWeight = FontWeight.SemiBold
                 )
 
+                val durations = listOfNotNull(
+                    modelLoadMs?.let { "Modell laden: ${formatDuration(it)}" },
+                    transcriptionMs?.let { "Transkription: ${formatDuration(it)}" }
+                )
+                if (durations.isNotEmpty()) {
+                    Text(
+                        text = durations.joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedCard(
@@ -286,6 +302,10 @@ fun App(viewModel: MainViewModel) {
         }
     }
 }
+
+/** Tenths below a minute, because Parakeet often needs less than a second; then mm:ss. */
+private fun formatDuration(ms: Long): String =
+    if (ms < 60_000) "%.1f s".format(ms / 1000.0) else DateUtils.formatElapsedTime(ms / 1000)
 
 @Composable
 private fun InfoRow(icon: ImageVector, text: String, color: Color, modifier: Modifier = Modifier) {
