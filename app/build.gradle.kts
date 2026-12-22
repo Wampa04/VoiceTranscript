@@ -37,6 +37,8 @@ android {
     buildTypes {
         // No 32-bit ABIs: whisper-jni does not support them. x86_64 is only needed for emulators.
         debug {
+            // Installs next to the release app, which has a different signature.
+            applicationIdSuffix = ".debug"
             ndk.abiFilters += listOf("arm64-v8a", "x86_64")
         }
         release {
