@@ -161,6 +161,8 @@ class MainViewModel @Inject constructor(
     fun downloadSelectedModel() {
         val model = _selectedModel.value
         downloadJob?.cancel()
+        // Shown right away: a cancelled download may still hold the write lock for a moment.
+        _downloadState.value = ModelDownloader.DownloadState.Downloading(0f)
         downloadJob = viewModelScope.launch {
             try {
                 modelDownloader.downloadModel(model).collect { _downloadState.value = it }
@@ -168,6 +170,12 @@ class MainViewModel @Inject constructor(
                 refreshStoredModels()
             }
         }
+    }
+
+    /** The partial file stays, so the next download resumes it. */
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        _downloadState.value = null
     }
 
     fun deleteModel(model: WhisperModel) {

@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -197,6 +198,9 @@ fun App(viewModel: MainViewModel) {
                                 text = "Lade Modell herunter... ${(state.progress * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall
                             )
+                            TextButton(onClick = { viewModel.cancelDownload() }) {
+                                Text("Abbrechen")
+                            }
                         }
                     }
                     is ModelDownloader.DownloadState.Error -> {
