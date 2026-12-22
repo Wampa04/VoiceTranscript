@@ -1,0 +1,66 @@
+[
+  {
+    "id": "BASE",
+    "displayName": "Base",
+    "engine": "WHISPER",
+    "size": "78 MiB",
+    "path": "ggml-base-q8_0.bin",
+    "files": [
+      {
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q8_0.bin",
+        "sha256": "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9"
+      }
+    ]
+  },
+  {
+    "id": "SMALL_5BIT",
+    "displayName": "Small (5-bit)",
+    "engine": "WHISPER",
+    "size": "181 MiB",
+    "path": "ggml-small-q5_1.bin",
+    "files": [
+      {
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+        "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+      }
+    ]
+  },
+  {
+    "id": "SMALL_8BIT",
+    "displayName": "Small (8-bit)",
+    "engine": "WHISPER",
+    "size": "252 MiB",
+    "path": "ggml-small-q8_0.bin",
+    "files": [
+      {
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin",
+        "sha256": "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f"
+      }
+    ]
+  },
+  {
+    "id": "PARAKEET_V3",
+    "displayName": "Parakeet TDT v3 (NVIDIA)",
+    "engine": "PARAKEET",
+    "size": "~640 MiB",
+    "path": "parakeet-tdt-0.6b-v3-int8",
+    "files": [
+      {
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/tokens.txt",
+        "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
+      },
+      {
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/decoder.int8.onnx",
+        "sha256": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"
+      },
+      {
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/joiner.int8.onnx",
+        "sha256": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"
+      },
+      {
+        "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/encoder.int8.onnx",
+        "sha256": "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8"
+      }
+    ]
+  }
+]

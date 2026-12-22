@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.voicetranscript.AudioLanguage
+import com.voicetranscript.Engine
 import com.voicetranscript.WhisperModel
 import com.voicetranscript.data.audio.AudioConverter
 import com.voicetranscript.data.filesystem.AudioFileManager
@@ -24,7 +25,6 @@ import com.k2fsa.sherpa.onnx.WaveReader
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -49,7 +49,9 @@ class MainViewModel @Inject constructor(
     private val _selectedFileUri = mutableStateOf<Uri?>(null)
     val selectedFileUri: State<Uri?> = _selectedFileUri
 
-    private val _selectedModel = mutableStateOf(WhisperModel.BASE)
+    val models = whisperModelManager.models
+
+    private val _selectedModel = mutableStateOf(models.first())
     val selectedModel: State<WhisperModel> = _selectedModel
 
     private val _isSettingsOpen = mutableStateOf(false)
@@ -61,8 +63,9 @@ class MainViewModel @Inject constructor(
     private val _isProcessing = mutableStateOf(false)
     val isProcessing: State<Boolean> = _isProcessing
 
-    private val _downloadedModels = mutableStateOf<Set<String>>(emptySet())
-    val downloadedModels: State<Set<String>> = _downloadedModels
+    /** Ids of all models with data on disk, including partial downloads. */
+    private val _storedModels = mutableStateOf<Set<String>>(emptySet())
+    val storedModels: State<Set<String>> = _storedModels
 
     private val _transcriptionText = mutableStateOf("")
 
@@ -70,7 +73,7 @@ class MainViewModel @Inject constructor(
 
     /** Parakeet verarbeitet das Audio am Stück; lange Aufnahmen können den RAM sprengen. */
     val isLongAudioForParakeet: Boolean
-        get() = _selectedModel.value == WhisperModel.PARAKEET_V3 &&
+        get() = _selectedModel.value.engine == Engine.PARAKEET &&
             (_audioDurationMs.value ?: 0L) > PARAKEET_MAX_DURATION_MS
     val transcriptionText: State<String> = _transcriptionText
 
@@ -82,7 +85,7 @@ class MainViewModel @Inject constructor(
     init {
         // Bereinige den Audio-Cache beim Start
         audioFileManager.clearCache()
-        refreshDownloadedModels()
+        refreshStoredModels()
         loadSettings()
     }
 
@@ -95,18 +98,18 @@ class MainViewModel @Inject constructor(
             _selectedLanguage.value = savedLanguage
             
             // Download-Status für das geladene Modell aktualisieren
-            if (whisperModelManager.isModelDownloaded(savedModel.modelName)) {
+            if (whisperModelManager.isModelDownloaded(savedModel)) {
                 _downloadState.value = ModelDownloader.DownloadState.Success(
-                    whisperModelManager.getModelFile(savedModel.modelName).absolutePath
+                    whisperModelManager.getModelFile(savedModel).absolutePath
                 )
             }
         }
     }
 
-    private fun refreshDownloadedModels() {
-        _downloadedModels.value = WhisperModel.entries
-            .filter { whisperModelManager.isModelDownloaded(it.modelName) }
-            .map { it.modelName }
+    private fun refreshStoredModels() {
+        _storedModels.value = models
+            .filter { whisperModelManager.hasModelData(it) }
+            .map { it.id }
             .toSet()
     }
 
@@ -130,8 +133,8 @@ class MainViewModel @Inject constructor(
         // downloadState gehört zum gewählten Modell; der Teil-Download bleibt zum Fortsetzen liegen.
         downloadJob?.cancel()
         _selectedModel.value = model
-        _downloadState.value = if (whisperModelManager.isModelDownloaded(model.modelName)) {
-            ModelDownloader.DownloadState.Success(whisperModelManager.getModelFile(model.modelName).absolutePath)
+        _downloadState.value = if (whisperModelManager.isModelDownloaded(model)) {
+            ModelDownloader.DownloadState.Success(whisperModelManager.getModelFile(model).absolutePath)
         } else {
             null
         }
@@ -141,19 +144,18 @@ class MainViewModel @Inject constructor(
     }
 
     fun setSettingsOpen(isOpen: Boolean) {
+        refreshStoredModels() // a running download may have created its .part data by now
         _isSettingsOpen.value = isOpen
     }
 
     fun downloadSelectedModel() {
-        val modelName = _selectedModel.value.modelName
-        val previousJob = downloadJob
+        val model = _selectedModel.value
+        downloadJob?.cancel()
         downloadJob = viewModelScope.launch {
-            // Auf das Ende des alten Downloads warten: zwei Schreiber würden die .part-Datei zerstören.
-            previousJob?.cancelAndJoin()
             try {
-                modelDownloader.downloadModel(modelName).collect { _downloadState.value = it }
+                modelDownloader.downloadModel(model).collect { _downloadState.value = it }
             } finally {
-                refreshDownloadedModels()
+                refreshStoredModels()
             }
         }
     }
@@ -161,17 +163,17 @@ class MainViewModel @Inject constructor(
     fun deleteModel(model: WhisperModel) {
         // Die native Engine benutzt das Modell evtl. gerade; Freigeben würde abstürzen.
         if (_isProcessing.value) return
+        // downloadJob always belongs to the selected model.
+        if (_selectedModel.value == model) downloadJob?.cancel()
         viewModelScope.launch {
             // Falls das Modell gerade geladen ist, Context freigeben
-            val modelFile = whisperModelManager.getModelFile(model.modelName)
+            val modelFile = whisperModelManager.getModelFile(model)
             if (lastModelPath == modelFile.absolutePath) releaseModel()
 
-            val deleted = whisperModelManager.deleteModel(model.modelName)
-            if (deleted) {
-                refreshDownloadedModels()
-                if (_selectedModel.value == model) {
-                    _downloadState.value = null
-                }
+            whisperModelManager.deleteModel(model)
+            refreshStoredModels()
+            if (_selectedModel.value == model && !whisperModelManager.isModelDownloaded(model)) {
+                _downloadState.value = null
             }
         }
     }
@@ -189,7 +191,7 @@ class MainViewModel @Inject constructor(
             _isProcessing.value = true
 
             try {
-                val isParakeet = whisperModelManager.isParakeet(_selectedModel.value.modelName)
+                val isParakeet = _selectedModel.value.engine == Engine.PARAKEET
 
                 // 0. Sicherstellen, dass die native Bibliothek geladen ist. Sonst würde
                 // whisperLib.init() eine UnsatisfiedLinkError (Error, keine Exception) werfen.

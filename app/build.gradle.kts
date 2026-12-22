@@ -56,6 +56,8 @@ android {
         compose = true
         buildConfig = true
     }
+    // Lets JVM tests subclass ContextWrapper to redirect filesDir.
+    testOptions.unitTests.isReturnDefaultValues = true
     compileSdkMinor = 1
     buildToolsVersion = "36.0.0"
     ndkVersion = "28.2.13676358"
@@ -127,6 +129,8 @@ dependencies {
     implementation(libs.ffmpeg.kit.https)
 
     testImplementation(libs.junit)
+    // android.jar only contains stubs of org.json for JVM tests.
+    testImplementation(libs.org.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

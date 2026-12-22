@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.voicetranscript.AudioLanguage
 import com.voicetranscript.WhisperModel
+import com.voicetranscript.data.filesystem.WhisperModelManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -18,7 +19,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 @Singleton
 class SettingsRepository @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val whisperModelManager: WhisperModelManager
 ) {
     private object PreferencesKeys {
         val SELECTED_MODEL = stringPreferencesKey("selected_model")
@@ -26,12 +28,8 @@ class SettingsRepository @Inject constructor(
     }
 
     val selectedModel: Flow<WhisperModel> = context.dataStore.data.map { preferences ->
-        val modelName = preferences[PreferencesKeys.SELECTED_MODEL] ?: WhisperModel.BASE.name
-        try {
-            WhisperModel.valueOf(modelName)
-        } catch (e: Exception) {
-            WhisperModel.BASE
-        }
+        val models = whisperModelManager.models
+        models.find { it.id == preferences[PreferencesKeys.SELECTED_MODEL] } ?: models.first()
     }
 
     val selectedLanguage: Flow<AudioLanguage> = context.dataStore.data.map { preferences ->
@@ -45,7 +43,7 @@ class SettingsRepository @Inject constructor(
 
     suspend fun saveSelectedModel(model: WhisperModel) {
         context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.SELECTED_MODEL] = model.name
+            preferences[PreferencesKeys.SELECTED_MODEL] = model.id
         }
     }
 

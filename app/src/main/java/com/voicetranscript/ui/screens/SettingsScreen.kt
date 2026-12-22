@@ -39,8 +39,9 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    models: List<WhisperModel>,
     selectedModel: WhisperModel,
-    downloadedModels: Set<String>,
+    storedModels: Set<String>,
     canDelete: Boolean,
     onModelSelected: (WhisperModel) -> Unit,
     onDeleteModel: (WhisperModel) -> Unit,
@@ -72,9 +73,7 @@ fun SettingsScreen(
             )
             
             Column(Modifier.selectableGroup()) {
-                WhisperModel.entries.forEach { model ->
-                    val isDownloaded = downloadedModels.contains(model.modelName)
-                    
+                models.forEach { model ->
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -102,7 +101,7 @@ fun SettingsScreen(
                             )
                         }
 
-                        if (isDownloaded) {
+                        if (model.id in storedModels) {
                             IconButton(onClick = { onDeleteModel(model) }, enabled = canDelete) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
