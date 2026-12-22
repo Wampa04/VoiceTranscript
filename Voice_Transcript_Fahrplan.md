@@ -924,6 +924,25 @@ Stand: PR #1. Die Reihenfolge entspricht der empfohlenen Priorität, jede Übers
 - **Problem:** Die Zeile aus Icon und Hinweistext steht dreimal fast gleich in `MainActivity.kt`. Außerdem trennt in `MainViewModel.kt` ein eingeschobener Block `_transcriptionText` von `transcriptionText`.
 - **Lösung:** Eine gemeinsame `InfoRow(icon, text, color)`; die beiden Felder wieder zusammenrücken.
 
+### `feature/localized-ui` – [#17](https://github.com/Wampa04/VoiceTranscript/issues/17)
+- **Problem:** Fast alle Anzeigetexte stehen auf Deutsch fest im Kotlin-Code (Oberfläche, Status- und Fehlermeldungen im ViewModel, Namen in `AudioLanguage`). `strings.xml` enthält nur den App-Namen, auf englischen Geräten bleibt die App deutsch.
+- **Lösung:** Texte nach `strings.xml` verschieben und mit `stringResource()` laden: `values/` auf Englisch als Standard, `values-de/` auf Deutsch. Das ViewModel sollte dafür String-Ressourcen statt fertiger Texte liefern. Auch `contentDescription` für Screenreader übersetzen.
+- **Fertig, wenn:** Die App der Gerätesprache folgt und keine Anzeigetexte mehr im Kotlin-Code stehen.
+
+### `docs/translate-repo-to-english` – [#18](https://github.com/Wampa04/VoiceTranscript/issues/18)
+- **Umfang:** README, Fahrplan, Code-Kommentare, KDoc sowie Log-Meldungen in Kotlin, C++, CMake und Gradle. Künftige Commits, Issues und PRs ebenfalls auf Englisch.
+- **Nicht enthalten:** Anzeigetexte der App (siehe `feature/localized-ui`) und die bestehende Git-Historie.
+- **Hinweis:** Der Branch berührt fast alle Dateien. Am besten umsetzen, wenn keine anderen Branches offen sind, sonst drohen viele Merge-Konflikte.
+- **Zu entscheiden:** Sollen die bestehenden Issues mit übersetzt werden? Teile des Fahrplans beschreiben noch die ursprüngliche MVP-Planung und könnten vorher gekürzt werden.
+
+### `feature/model-config-file` – [#19](https://github.com/Wampa04/VoiceTranscript/issues/19)
+- **Problem:** Modelle sind über mehrere Klassen verteilt: Name und Größe im Enum `WhisperModel`, Adressen und Dateilisten im `ModelDownloader`, die Wahl der Engine über den Namensanfang `parakeet` im `WhisperModelManager`. Ein neues Modell braucht Änderungen an mehreren Stellen.
+- **Lösung:** Eine JSON-Datei in `assets/` mit einem Eintrag je Modell: ID, Anzeigename, Engine, Größe, Dateien mit URL und SHA-256. Enum und Sonderfälle durch die geladene Liste ersetzen.
+- **Beachten:** Die gespeicherte Auswahl enthält heute den Enum-Namen (z. B. `PARAKEET_V3`) und bereits geladene Modelle liegen unter festen Dateinamen. Beides muss nach dem Update weiter gefunden werden, sonst laden Nutzer bis zu 640 MiB erneut.
+- **Zusammenhang:** Feste Versionen und Prüfsummen aus `fix/model-download-integrity` gehören in dieselbe Datei.
+- **Zu entscheiden:** Reicht eine mit der App ausgelieferte Datei (Vorschlag), oder soll sie ohne App-Update änderbar sein?
+- **Fertig, wenn:** Ein weiteres Modell einer vorhandenen Engine nur einen Eintrag in der Datei braucht.
+
 ### `feature/preload-model` (optional) – [#15](https://github.com/Wampa04/VoiceTranscript/issues/15)
 - **Idee:** Modell beim Auswählen oder Teilen einer Datei schon in den RAM laden. Verkürzt die gefühlte Wartezeit, belegt den Speicher aber auch ohne Transkription.
 
