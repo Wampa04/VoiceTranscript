@@ -73,6 +73,8 @@ android {
             // feinere Granularität; dieser Kompromiss wird bewusst akzeptiert, weil er
             // korrektes Backend-Loading auf allen Geräten garantiert.
             useLegacyPackaging = true
+            // Unused C/C++ APIs from the sherpa-onnx AAR; libsherpa-onnx-jni.so does not link them.
+            excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
         }
     }
 }
