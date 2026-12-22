@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,14 +37,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.voicetranscript.data.remote.ModelDownloader
 import com.voicetranscript.ui.components.FileSelector
 import com.voicetranscript.ui.components.LanguageSelector
@@ -54,22 +53,34 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val viewModel: MainViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Only on a fresh start: a recreated activity or a relaunch from Recents still carries the
+        // old share intent, and after a relaunch the read permission for its file is gone.
+        val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecents) viewModel.handleIntent(intent)
         enableEdgeToEdge()
         setContent {
             VoiceTranscriptTheme {
-                App(intent)
+                App(viewModel)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        viewModel.handleIntent(intent)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App(intent: Intent? = null, viewModel: MainViewModel = hiltViewModel()) {
+fun App(viewModel: MainViewModel) {
     val selectedLanguage by viewModel.selectedLanguage
     val selectedFileUri by viewModel.selectedFileUri
+    val pendingFileUri by viewModel.pendingFileUri
     val selectedModel by viewModel.selectedModel
     val isSettingsOpen by viewModel.isSettingsOpen
     val isProcessing by viewModel.isProcessing
@@ -77,11 +88,6 @@ fun App(intent: Intent? = null, viewModel: MainViewModel = hiltViewModel()) {
     val downloadState by viewModel.downloadState
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
-
-    // Handle Share Intent
-    LaunchedEffect(intent) {
-        viewModel.handleIntent(intent)
-    }
 
     if (isSettingsOpen) {
         val downloadedModels by viewModel.downloadedModels
@@ -128,6 +134,8 @@ fun App(intent: Intent? = null, viewModel: MainViewModel = hiltViewModel()) {
 
                 FileSelector(
                     selectedFileUri = selectedFileUri,
+                    pendingFileUri = pendingFileUri,
+                    enabled = !isProcessing,
                     onFileSelected = { viewModel.selectFile(it) }
                 )
 

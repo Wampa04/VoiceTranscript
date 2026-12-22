@@ -49,6 +49,10 @@ class MainViewModel @Inject constructor(
     private val _selectedFileUri = mutableStateOf<Uri?>(null)
     val selectedFileUri: State<Uri?> = _selectedFileUri
 
+    /** Latest file shared during a transcription; the user switches to it once that has finished. */
+    private val _pendingFileUri = mutableStateOf<Uri?>(null)
+    val pendingFileUri: State<Uri?> = _pendingFileUri
+
     private val _selectedModel = mutableStateOf(WhisperModel.BASE)
     val selectedModel: State<WhisperModel> = _selectedModel
 
@@ -117,7 +121,13 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun selectFile(uri: Uri?) {
+    fun selectFile(uri: Uri) {
+        // The running transcription still owns the selected file, the result and the audio cache.
+        if (_isProcessing.value) {
+            _pendingFileUri.value = uri
+            return
+        }
+        if (_pendingFileUri.value == uri) _pendingFileUri.value = null
         _selectedFileUri.value = uri
         updateAudioDuration(uri)
         // Optional: Cache leeren, wenn eine neue Datei gewählt wird
@@ -238,7 +248,7 @@ class MainViewModel @Inject constructor(
                             )
                         }
                     }
-                    _transcriptionText.value = result
+                    _transcriptionText.value = result.ifBlank { "Keine Sprache erkannt." }
                 } else {
                     _transcriptionText.value = "Fehler bei der Audio-Konvertierung."
                 }
@@ -325,8 +335,8 @@ class MainViewModel @Inject constructor(
                 intent.getParcelableExtra(Intent.EXTRA_STREAM)
             }
             uri?.let {
-                _selectedFileUri.value = it
-                updateAudioDuration(it)
+                _isSettingsOpen.value = false
+                selectFile(it)
             }
         }
     }
