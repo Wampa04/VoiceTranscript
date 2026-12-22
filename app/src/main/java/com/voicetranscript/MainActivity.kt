@@ -57,8 +57,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Only on a fresh start: a recreated activity still carries the old share intent.
-        if (savedInstanceState == null) viewModel.handleIntent(intent)
+        // Only on a fresh start: a recreated activity or a relaunch from Recents still carries the
+        // old share intent, and after a relaunch the read permission for its file is gone.
+        val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecents) viewModel.handleIntent(intent)
         enableEdgeToEdge()
         setContent {
             VoiceTranscriptTheme {
