@@ -33,14 +33,17 @@ import com.voicetranscript.getFileName
 @Composable
 fun FileSelector(
     selectedFileUri: Uri?,
-    onFileSelected: (Uri?) -> Unit,
+    pendingFileUri: Uri?,
+    enabled: Boolean,
+    onFileSelected: (Uri) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        onFileSelected(uri)
+        // null = cancelled, also when singleTask closes the picker on relaunch: keep the selection.
+        if (uri != null) onFileSelected(uri)
     }
 
     Card(
@@ -75,7 +78,7 @@ fun FileSelector(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(onClick = { launcher.launch("audio/*") }) {
+                OutlinedButton(onClick = { launcher.launch("audio/*") }, enabled = enabled) {
                     Text("Andere Datei wählen")
                 }
             } else {
@@ -85,8 +88,21 @@ fun FileSelector(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                Button(onClick = { launcher.launch("audio/*") }) {
+                Button(onClick = { launcher.launch("audio/*") }, enabled = enabled) {
                     Text("Datei auswählen")
+                }
+            }
+
+            if (pendingFileUri != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Geteilte Datei wartet: ${getFileName(context, uri = pendingFileUri) ?: "Unbekannte Datei"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(onClick = { onFileSelected(pendingFileUri) }, enabled = enabled) {
+                    Text("Geteilte Datei übernehmen")
                 }
             }
         }
