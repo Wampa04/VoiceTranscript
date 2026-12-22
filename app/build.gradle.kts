@@ -35,7 +35,12 @@ android {
     }
 
     buildTypes {
+        // No 32-bit ABIs: whisper-jni does not support them. x86_64 is only needed for emulators.
+        debug {
+            ndk.abiFilters += listOf("arm64-v8a", "x86_64")
+        }
         release {
+            ndk.abiFilters += "arm64-v8a"
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -73,6 +78,8 @@ android {
             // feinere Granularität; dieser Kompromiss wird bewusst akzeptiert, weil er
             // korrektes Backend-Loading auf allen Geräten garantiert.
             useLegacyPackaging = true
+            // Unused C/C++ APIs from the sherpa-onnx AAR; libsherpa-onnx-jni.so does not link them.
+            excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
         }
     }
 }
