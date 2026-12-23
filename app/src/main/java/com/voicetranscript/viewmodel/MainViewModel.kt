@@ -78,6 +78,10 @@ class MainViewModel @Inject constructor(
     private val _transcriptionText = mutableStateOf("")
     val transcriptionText: State<String> = _transcriptionText
 
+    /** True only while [transcriptionText] is a finished transcript, not a status message or an error. */
+    private val _hasTranscript = mutableStateOf(false)
+    val hasTranscript: State<Boolean> = _hasTranscript
+
     /** Updated while running; null if the model was already loaded or nothing has run for this file. */
     private val _modelLoadMs = mutableStateOf<Long?>(null)
     val modelLoadMs: State<Long?> = _modelLoadMs
@@ -148,6 +152,7 @@ class MainViewModel @Inject constructor(
         // Optional: Cache leeren, wenn eine neue Datei gewählt wird
         audioFileManager.clearCache()
         _transcriptionText.value = ""
+        _hasTranscript.value = false
         _modelLoadMs.value = null
         _transcriptionMs.value = null
     }
@@ -213,6 +218,7 @@ class MainViewModel @Inject constructor(
     fun transcribe() {
         if (_isProcessing.value) return
         val uri = _selectedFileUri.value ?: return
+        _hasTranscript.value = false
         val modelState = _downloadState.value
         if (modelState !is ModelDownloader.DownloadState.Success) {
             _transcriptionText.value = "Bitte Modell zuerst herunterladen."
@@ -278,6 +284,7 @@ class MainViewModel @Inject constructor(
                             }
                         }
                         _transcriptionText.value = result.ifBlank { "Keine Sprache erkannt." }
+                        _hasTranscript.value = result.isNotBlank()
                     } else {
                         _transcriptionText.value = "Fehler bei der Audio-Konvertierung."
                     }

@@ -1,8 +1,13 @@
 package com.voicetranscript
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -45,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.voicetranscript.data.remote.ModelDownloader
@@ -89,6 +95,7 @@ fun App(viewModel: MainViewModel) {
     val isSettingsOpen by viewModel.isSettingsOpen
     val isProcessing by viewModel.isProcessing
     val transcriptionText by viewModel.transcriptionText
+    val hasTranscript by viewModel.hasTranscript
     val modelLoadMs by viewModel.modelLoadMs
     val transcriptionMs by viewModel.transcriptionMs
     val downloadState by viewModel.downloadState
@@ -270,6 +277,18 @@ fun App(viewModel: MainViewModel) {
                     )
                 }
 
+                if (hasTranscript) {
+                    val context = LocalContext.current
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { copyText(context, transcriptionText) }) {
+                            Text("Kopieren")
+                        }
+                        TextButton(onClick = { shareText(context, transcriptionText) }) {
+                            Text("Teilen")
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedCard(
@@ -301,6 +320,20 @@ fun App(viewModel: MainViewModel) {
             }
         }
     }
+}
+
+private fun copyText(context: Context, text: String) {
+    context.getSystemService(ClipboardManager::class.java)
+        .setPrimaryClip(ClipData.newPlainText("Transkript", text))
+    // Android 13 and newer show their own confirmation.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(context, "Text kopiert", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun shareText(context: Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, null))
 }
 
 /** Tenths below a minute, because Parakeet often needs less than a second; then mm:ss. */
